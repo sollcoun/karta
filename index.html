@@ -9,6 +9,7 @@
 <style>
   html, body { margin: 0; padding: 0; height: 100%; font-family: "Segoe UI", Arial, sans-serif; }
   #map { position: absolute; inset: 0; }
+  #map canvas { filter: grayscale(1); } /* строгий ч/б: убирает голубизну воды и подписей */
   #panel {
     position: absolute; top: 12px; right: 12px; width: 320px;
     background: #fff; border: 1px solid #999; border-radius: 6px;
@@ -328,7 +329,20 @@ document.getElementById('shotBtn').onclick = async () => {
     const out = document.createElement('canvas');
     out.width = src.width; out.height = src.height;
     const ctx = out.getContext('2d');
+    ctx.filter = 'grayscale(1)'; // ч/б и в скриншоте, а не только на экране
+    const filterOk = ctx.filter && ctx.filter !== 'none'; // старые Safari игнорируют фильтр
     ctx.drawImage(src, 0, 0);
+    ctx.filter = 'none';
+    if (!filterOk) {
+      // запасной путь: ручное обесцвечивание попиксельно
+      const im = ctx.getImageData(0, 0, out.width, out.height);
+      const d = im.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
+        d[i] = d[i+1] = d[i+2] = v;
+      }
+      ctx.putImageData(im, 0, 0);
+    }
     drawOverlays(ctx, out.width, out.height);
     const a = document.createElement('a');
     const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
