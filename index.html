@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Ч/Б карта — ситуационные схемы</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; font-family: "Segoe UI", Arial, sans-serif; }
+  #map { position: absolute; inset: 0; }
+  #panel {
+    position: absolute; top: 12px; right: 12px; width: 320px;
+    background: #fff; border: 1px solid #999; border-radius: 6px;
+    box-shadow: 0 2px 10px rgba(0,0,0,.25); z-index: 10;
+    max-height: calc(100% - 24px); overflow-y: auto; padding: 12px 14px 14px;
+    box-sizing: border-box;
+  }
+  #panel h1 { font-size: 15px; margin: 0 0 10px; }
+  .row { margin-bottom: 10px; }
+  .row label { display: block; font-size: 12px; color: #333; margin-bottom: 3px; }
+  .inline { display: flex; align-items: center; gap: 8px; }
+  .inline input[type=range] { flex: 1; }
+  .val { min-width: 36px; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .chk { display: flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 6px; }
+  input[type=text], input[type=search] { width: 100%; box-sizing: border-box; padding: 5px 7px; font-size: 13px; border: 1px solid #aaa; border-radius: 4px; }
+  button {
+    padding: 6px 10px; font-size: 13px; border: 1px solid #777; border-radius: 4px;
+    background: #f2f2f2; cursor: pointer; width: 100%;
+  }
+  button:hover { background: #e4e4e4; }
+  button.primary { background: #222; color: #fff; border-color: #222; font-weight: 600; }
+  button.primary:hover { background: #000; }
+  #results { font-size: 12px; }
+  #results div { padding: 4px 6px; border: 1px solid #ddd; border-top: none; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #results div:first-child { border-top: 1px solid #ddd; }
+  #results div:hover { background: #eee; }
+  .hint { font-size: 11px; color: #666; line-height: 1.45; margin-top: 10px; border-top: 1px solid #ddd; padding-top: 8px; }
+  hr { border: none; border-top: 1px solid #ddd; margin: 12px 0; }
+  #togglePanel {
+    position: absolute; top: 12px; right: 12px; z-index: 11; width: auto;
+    padding: 5px 10px; display: none;
+  }
+  body.panel-hidden #panel { display: none; }
+  body.panel-hidden #togglePanel { display: block; }
+  #hideBtn { width: auto; padding: 3px 8px; font-size: 12px; float: right; margin: -4px -6px 0 0; }
+  #status { font-size: 12px; color: #060; margin-top: 6px; min-height: 16px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<button id="togglePanel">☰ Панель</button>
+<aside id="panel">
+  <button id="hideBtn" title="Скрыть панель (не попадает на скриншот)">✕</button>
+  <h1>Ч/Б карта — ситуационные схемы</h1>
+
+  <div class="row">
+    <label for="search">Поиск места (город, улица, координаты)</label>
+    <div class="inline">
+      <input type="search" id="search" placeholder="напр. Ленина 1, Тула или 54.19, 37.62">
+      <button id="searchBtn" style="width:auto">Найти</button>
+    </div>
+    <div id="results"></div>
+  </div>
+
+  <hr>
+
+  <div class="row">
+    <label>Размер подписей улиц: <span id="labelVal" class="val">1.0×</span></label>
+    <div class="inline"><input type="range" id="labelSize" min="0.5" max="3" step="0.1" value="1"></div>
+  </div>
+
+  <div class="row">
+    <label>Толщина линий (дорог, границ): <span id="lineVal" class="val">1.0×</span></label>
+    <div class="inline"><input type="range" id="lineSize" min="0.5" max="2.5" step="0.1" value="1"></div>
+  </div>
+
+  <div class="chk"><input type="checkbox" id="labelsOn" checked><label for="labelsOn" style="margin:0">Показывать подписи</label></div>
+  <div class="chk"><input type="checkbox" id="ruNames" checked><label for="ruNames" style="margin:0">Подписи по-русски (где есть)</label></div>
+
+  <div class="row">
+    <label>Быстрый переход по РБ:</label>
+    <div id="cities" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+  </div>
+
+  <hr>
+
+  <div class="row">
+    <label for="quality">Разрешение скриншота</label>
+    <select id="quality" style="width:100%;padding:5px;font-size:13px">
+      <option value="1">1× — как на экране</option>
+      <option value="2" selected>2× — для документов</option>
+      <option value="3">3× — для печати</option>
+      <option value="4">4× — максимальное</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <label for="title">Заголовок на скриншоте (необязательно)</label>
+    <input type="text" id="title" placeholder="напр. Ситуационная схема, ул. Ленина">
+  </div>
+
+  <button id="shotBtn" class="primary">📷 Сохранить скриншот (PNG)</button>
+  <div id="status"></div>
+
+  <div class="hint">
+    Карта: ч/б стиль, данные OpenStreetMap. Нужен интернет. Старт — Минск, есть быстрые кнопки городов РБ.<br>
+    Масштаб: колесо мыши / Ctrl+колесо. Перемещение: мышью.<br>
+    Скриншот сохраняется в «Загрузки»: чистая карта, заголовок только если заполнен. Панель на скриншот не попадает.
+  </div>
+</aside>
+
+<script>
+const map = new maplibregl.Map({
+  container: 'map',
+  style: 'https://tiles.openfreemap.org/styles/positron',
+  center: [27.5615, 53.9022],
+  zoom: 11,
+  preserveDrawingBuffer: true,
+  hash: true // позиция карты в адресной строке — ссылкой можно делиться офис↔дом
+});
+map.addControl(new maplibregl.NavigationControl(), 'top-left');
+map.addControl(new maplibregl.FullscreenControl(), 'top-left');
+map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 150 }), 'bottom-left');
+
+// --- базовые значения свойств стиля для пересчёта от оригинала ---
+let labelLayers = []; // {id, expr}
+let lineLayers = [];  // {id, expr}
+map.on('load', () => {
+  for (const l of map.getStyle().layers) {
+    if (l.type === 'symbol') {
+      if (l.layout && l.layout['text-size'])
+        labelLayers.push({ id: l.id, expr: l.layout['text-size'], field: l.layout['text-field'] });
+    }
+    if (l.type === 'line' && l.paint && l.paint['line-width'])
+      lineLayers.push({ id: l.id, expr: l.paint['line-width'] });
+  }
+  applyRuNames(document.getElementById('ruNames').checked);
+  restoreSettings();
+  applyLabelScale(+document.getElementById('labelSize').value);
+  applyLineScale(+document.getElementById('lineSize').value);
+  const vis = document.getElementById('labelsOn').checked ? 'visible' : 'none';
+  for (const { id } of labelLayers) map.setLayoutProperty(id, 'visibility', vis);
+});
+
+// --- запоминание настроек в браузере ---
+const PERSIST = ['labelSize', 'lineSize', 'quality', 'title', 'labelsOn', 'ruNames'];
+function saveSettings() {
+  const o = {};
+  for (const id of PERSIST) {
+    const el = document.getElementById(id);
+    o[id] = el.type === 'checkbox' ? el.checked : el.value;
+  }
+  localStorage.setItem('kartaChB', JSON.stringify(o));
+}
+function restoreSettings() {
+  try {
+    const o = JSON.parse(localStorage.getItem('kartaChB') || '{}');
+    for (const id of PERSIST) {
+      const el = document.getElementById(id);
+      if (!(id in o)) continue;
+      if (el.type === 'checkbox') el.checked = o[id];
+      else el.value = o[id];
+    }
+    document.getElementById('labelVal').textContent = (+document.getElementById('labelSize').value).toFixed(1) + '×';
+    document.getElementById('lineVal').textContent = (+document.getElementById('lineSize').value).toFixed(1) + '×';
+  } catch (e) { /* пусто — настройки по умолчанию */ }
+}
+
+// подписи на русском (name:ru) с возвратом к местному названию;
+// щиты с номерами дорог (ref) не трогаем — иначе остаются пустые рамки
+function applyRuNames(on) {
+  for (const { id, field } of labelLayers) {
+    const fs = typeof field === 'string' ? field : JSON.stringify(field || '');
+    const isShield = /shield/i.test(id) || !/name/.test(fs);
+    if (on && !isShield) {
+      map.setLayoutProperty(id, 'text-field',
+        ['coalesce', ['get', 'name:ru'], ['get', 'name']]);
+    } else {
+      map.setLayoutProperty(id, 'text-field', field);
+    }
+  }
+}
+document.getElementById('ruNames').addEventListener('change', e => { applyRuNames(e.target.checked); saveSettings(); });
+
+// быстрый переход по городам РБ
+const cities = [
+  ['Минск', 27.5615, 53.9022], ['Гомель', 30.9754, 52.4345], ['Брест', 23.6570, 52.0975],
+  ['Витебск', 30.2047, 55.1904], ['Гродно', 23.8231, 53.6688], ['Могилёв', 30.3330, 53.9007],
+  ['Мозырь', 29.2419, 52.0513], ['Пинск', 26.1007, 52.1155]
+];
+const citiesBox = document.getElementById('cities');
+for (const [name, lon, lat] of cities) {
+  const b = document.createElement('button');
+  b.textContent = name;
+  b.style.cssText = 'width:auto;padding:3px 8px;font-size:12px';
+  b.onclick = () => map.flyTo({ center: [lon, lat], zoom: 13 });
+  citiesBox.appendChild(b);
+}
+
+// умножает числовые стопы интерполяции / числа на коэффициент
+function scaleExpr(expr, f) {
+  if (typeof expr === 'number') return expr * f;
+  if (Array.isArray(expr) && expr[0] === 'interpolate') {
+    const out = [expr[0], expr[1], expr[2]];
+    for (let i = 3; i < expr.length; i++) {
+      const isValue = (i - 3) % 2 === 1;
+      out.push(isValue && typeof expr[i] === 'number' ? expr[i] * f : expr[i]);
+    }
+    return out;
+  }
+  return expr;
+}
+
+function applyLabelScale(f) {
+  for (const { id, expr } of labelLayers) map.setLayoutProperty(id, 'text-size', scaleExpr(expr, f));
+}
+function applyLineScale(f) {
+  for (const { id, expr } of lineLayers) map.setPaintProperty(id, 'line-width', scaleExpr(expr, f));
+}
+
+let t1, t2;
+document.getElementById('labelSize').addEventListener('input', e => {
+  const f = +e.target.value;
+  document.getElementById('labelVal').textContent = f.toFixed(1) + '×';
+  clearTimeout(t1); t1 = setTimeout(() => { applyLabelScale(f); saveSettings(); }, 150);
+});
+document.getElementById('lineSize').addEventListener('input', e => {
+  const f = +e.target.value;
+  document.getElementById('lineVal').textContent = f.toFixed(1) + '×';
+  clearTimeout(t2); t2 = setTimeout(() => { applyLineScale(f); saveSettings(); }, 150);
+});
+document.getElementById('labelsOn').addEventListener('change', e => {
+  const v = e.target.checked ? 'visible' : 'none';
+  for (const { id } of labelLayers) map.setLayoutProperty(id, 'visibility', v);
+  saveSettings();
+});
+
+// --- поиск (Nominatim / OpenStreetMap) ---
+async function doSearch() {
+  const q = document.getElementById('search').value.trim();
+  const box = document.getElementById('results');
+  if (!q) return;
+  // координаты вида "54.19, 37.62"
+  const m = q.match(/^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*$/);
+  if (m) {
+    const lat = parseFloat(m[1].replace(',', '.')), lon = parseFloat(m[2].replace(',', '.'));
+    map.flyTo({ center: [lon, lat], zoom: 16 });
+    box.innerHTML = '';
+    return;
+  }
+  box.textContent = 'Поиск…';
+  try {
+    const r = await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=ru&q=' + encodeURIComponent(q));
+    const res = await r.json();
+    box.innerHTML = '';
+    if (!res.length) { box.textContent = 'Ничего не найдено'; return; }
+    for (const it of res) {
+      const d = document.createElement('div');
+      d.textContent = it.display_name;
+      d.title = it.display_name;
+      d.onclick = () => {
+        map.flyTo({ center: [+it.lon, +it.lat], zoom: it.type === 'administrative' ? 12 : 16 });
+        box.innerHTML = '';
+      };
+      box.appendChild(d);
+    }
+  } catch (e) {
+    box.textContent = 'Ошибка поиска (проверьте интернет)';
+  }
+}
+document.getElementById('searchBtn').onclick = doSearch;
+document.getElementById('search').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+
+// --- оформление скриншота: только заголовок (если заполнен) ---
+function drawOverlays(ctx, W, H) {
+  const k = W / map.getContainer().clientWidth; // пикселей на «экранный» пиксель
+  const title = document.getElementById('title').value.trim();
+  if (!title) return;
+  ctx.font = 'bold ' + Math.round(26 * k) + 'px Arial';
+  const tw = ctx.measureText(title).width;
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillRect(16 * k, 16 * k, tw + 28 * k, 42 * k);
+  ctx.strokeStyle = '#000'; ctx.lineWidth = Math.max(1, 1 * k);
+  ctx.strokeRect(16 * k, 16 * k, tw + 28 * k, 42 * k);
+  ctx.fillStyle = '#000';
+  ctx.fillText(title, 30 * k, 45 * k);
+}
+
+// --- сохранение скриншота в высоком разрешении ---
+document.getElementById('shotBtn').onclick = async () => {
+  const status = document.getElementById('status');
+  const k = +document.getElementById('quality').value;
+  const prev = window.devicePixelRatio;
+  try {
+    status.textContent = 'Готовим изображение…';
+    Object.defineProperty(window, 'devicePixelRatio', { value: k, configurable: true });
+    map.resize();
+    await new Promise(r => map.once('idle', r));
+    const src = map.getCanvas();
+    const out = document.createElement('canvas');
+    out.width = src.width; out.height = src.height;
+    const ctx = out.getContext('2d');
+    ctx.drawImage(src, 0, 0);
+    drawOverlays(ctx, out.width, out.height);
+    const a = document.createElement('a');
+    const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+    a.download = 'схема_' + ts + '.png';
+    a.href = out.toDataURL('image/png');
+    a.click();
+    status.textContent = 'Сохранено: ' + out.width + '×' + out.height + ' px';
+  } catch (e) {
+    status.textContent = 'Ошибка: ' + e.message;
+  } finally {
+    Object.defineProperty(window, 'devicePixelRatio', { value: prev, configurable: true });
+    map.resize();
+  }
+};
+
+document.getElementById('quality').addEventListener('change', saveSettings);
+document.getElementById('title').addEventListener('input', saveSettings);
+
+// --- скрытие панели ---
+document.getElementById('hideBtn').onclick = () => document.body.classList.add('panel-hidden');
+document.getElementById('togglePanel').onclick = () => document.body.classList.remove('panel-hidden');
+</script>
+</body>
+</html>
