@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Ч/Б карта — ситуационные схемы</title>
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <style>
@@ -45,6 +45,27 @@
   body.panel-hidden #togglePanel { display: block; }
   #hideBtn { width: auto; padding: 3px 8px; font-size: 12px; float: right; margin: -4px -6px 0 0; }
   #status { font-size: 12px; color: #060; margin-top: 6px; min-height: 16px; }
+
+  /* --- мобильные устройства: панель снизу, крупные элементы --- */
+  @media (max-width: 640px) {
+    #panel {
+      top: auto; left: 0; right: 0; bottom: 0; width: 100%;
+      max-height: 55vh; border-radius: 14px 14px 0 0;
+      padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+      box-shadow: 0 -2px 14px rgba(0,0,0,.3);
+    }
+    #togglePanel { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; padding: 10px 18px; font-size: 14px; }
+    /* 16px, чтобы iOS не приближал страницу при вводе */
+    input[type=text], input[type=search], select { font-size: 16px; padding: 9px 10px; }
+    button { padding: 10px 12px; font-size: 14px; }
+    #cities button { padding: 8px 12px; font-size: 13px; }
+    .chk { font-size: 14px; padding: 4px 0; }
+    .chk input[type=checkbox] { width: 20px; height: 20px; }
+    input[type=range] { height: 26px; }
+    #hideBtn { padding: 8px 12px; }
+    .maplibregl-ctrl-group button { width: 34px; height: 34px; }
+    .maplibregl-ctrl-scale { font-size: 11px; }
+  }
 </style>
 </head>
 <body>
@@ -120,7 +141,12 @@ const map = new maplibregl.Map({
   preserveDrawingBuffer: true,
   hash: true // позиция карты в адресной строке — ссылкой можно делиться офис↔дом
 });
-map.addControl(new maplibregl.NavigationControl(), 'top-left');
+const isMobile = window.matchMedia('(max-width: 640px)').matches;
+map.addControl(new maplibregl.NavigationControl({ showZoom: !isMobile, visualizePitch: false }), 'top-left');
+map.addControl(new maplibregl.GeolocateControl({
+  positionOptions: { enableHighAccuracy: true },
+  trackUserLocation: true
+}), 'top-left');
 map.addControl(new maplibregl.FullscreenControl(), 'top-left');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 150 }), 'bottom-left');
 
@@ -324,6 +350,8 @@ document.getElementById('title').addEventListener('input', saveSettings);
 // --- скрытие панели ---
 document.getElementById('hideBtn').onclick = () => document.body.classList.add('panel-hidden');
 document.getElementById('togglePanel').onclick = () => document.body.classList.remove('panel-hidden');
+// на телефоне панель по умолчанию скрыта — карта на весь экран, кнопка «☰ Панель» внизу справа
+if (window.matchMedia('(max-width: 640px)').matches) document.body.classList.add('panel-hidden');
 </script>
 </body>
 </html>
