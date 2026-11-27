@@ -179,8 +179,8 @@
     <div class="inline"><input type="range" id="lineSize" min="0.5" max="2.5" step="0.1" value="1"></div>
   </div>
   <div class="row">
-    <label class="slider-label"><span>Контраст ч/б</span><span id="contrastVal" class="val">1.2×</span></label>
-    <div class="inline"><input type="range" id="contrast" min="1" max="1.8" step="0.05" value="1.2"></div>
+    <label class="slider-label"><span>Контраст ч/б</span><span id="contrastVal" class="val">1.3×</span></label>
+    <div class="inline"><input type="range" id="contrast" min="1" max="2" step="0.05" value="1.3"></div>
   </div>
   <div class="chk"><input type="checkbox" id="labelsOn" checked><label for="labelsOn">Показывать подписи</label></div>
   <div class="chk"><input type="checkbox" id="ruNames" checked><label for="ruNames">Названия по-русски</label></div>
@@ -225,16 +225,46 @@ map.addControl(new maplibregl.FullscreenControl(), 'top-left');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 150 }), 'bottom-left');
 
 // --- базовые значения свойств стиля для пересчёта от оригинала ---
-// --- ч/б с контрастом: экран и скриншот используют один коэффициент ---
+// --- ч/б: ползунок затемняет сами линии (фон остаётся белым), 1.0 = как есть ---
 const mapEl = document.getElementById('map');
-function applyContrast(c) {
-  c = +c;
-  mapEl.style.filter = 'grayscale(1) contrast(' + c + ')';
+mapEl.style.filter = 'grayscale(1)'; // обесцвечивание на весь контейнер карты
+
+// рекурсивно затемняет каждый цвет внутри значения paint-свойства (строки, выражения)
+function darkenValue(v, f) {
+  if (typeof v === 'string') return /^#|^rgb/i.test(v) ? darkenColor(v, f) : v;
+  if (Array.isArray(v)) return v.map(x => darkenValue(x, f));
+  return v;
+}
+function darkenColor(s, f) {
+  const clamp = x => Math.max(0, Math.min(255, Math.round(x)));
+  let m = s.match(/^#([0-9a-f]{6})$/i);
+  if (m) {
+    const n = parseInt(m[1], 16);
+    return 'rgb(' + clamp((n >> 16 & 255) * f) + ',' + clamp((n >> 8 & 255) * f) + ',' + clamp((n & 255) * f) + ')';
+  }
+  m = s.match(/^#([0-9a-f]{3})$/i);
+  if (m) {
+    const p = m[1].split('').map(h => parseInt(h + h, 16));
+    return 'rgb(' + clamp(p[0] * f) + ',' + clamp(p[1] * f) + ',' + clamp(p[2] * f) + ')';
+  }
+  m = s.match(/^rgba?\(([^)]+)\)$/i);
+  if (m) {
+    const p = m[1].split(/[\s,/]+/).map(Number);
+    return 'rgba(' + clamp(p[0] * f) + ',' + clamp(p[1] * f) + ',' + clamp(p[2] * f) + ',' + (p[3] === undefined ? 1 : p[3]) + ')';
+  }
+  return s;
+}
+
+let inkLayers = []; // {id, prop, original} — линии и застройка, темнеют от ползунка
+function applyInk(c) {
+  const f = 1 / c; // во сколько раз темнее исходного
+  for (const L of inkLayers) {
+    try { map.setPaintProperty(L.id, L.prop, darkenValue(L.original, f)); } catch (e) {}
+  }
   document.getElementById('contrastVal').textContent = c.toFixed(2) + '×';
 }
-applyContrast(document.getElementById('contrast').value);
 document.getElementById('contrast').addEventListener('input', e => {
-  applyContrast(e.target.value);
+  applyInk(+e.target.value);
   saveSettings();
 });
 
@@ -251,6 +281,11 @@ map.on('load', () => {
     }
     if (l.type === 'line' && l.paint && l.paint['line-width'])
       lineLayers.push({ id: l.id, expr: l.paint['line-width'] });
+    // линии и застройка — снимаем исходные краски, их будет темнить ползунок «Контраст»
+    if (l.type === 'line' && l.paint && l.paint['line-color'] && !/water/.test(l.id) && l['source-layer'] !== 'water')
+      inkLayers.push({ id: l.id, prop: 'line-color', original: l.paint['line-color'] });
+    if (l.type === 'fill' && /building/.test(l.id) && l.paint && l.paint['fill-color'])
+      inkLayers.push({ id: l.id, prop: 'fill-color', original: l.paint['fill-color'] });
     // вода — светлая нейтрально-серая, без голубизны и без лишней темноты
     if (/water/.test(l.id) || l['source-layer'] === 'water') {
       if (l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#e4e4e4');
@@ -259,7 +294,7 @@ map.on('load', () => {
   }
   applyRuNames(document.getElementById('ruNames').checked);
   restoreSettings();
-  applyContrast(document.getElementById('contrast').value);
+  applyInk(+document.getElementById('contrast').value);
   applyLabelScale(+document.getElementById('labelSize').value);
   applyLineScale(+document.getElementById('lineSize').value);
   const vis = document.getElementById('labelsOn').checked ? 'visible' : 'none';
@@ -436,18 +471,16 @@ document.getElementById('shotBtn').onclick = async () => {
     const out = document.createElement('canvas');
     out.width = src.width; out.height = src.height;
     const ctx = out.getContext('2d');
-    const c = +document.getElementById('contrast').value;
-    ctx.filter = 'grayscale(1) contrast(' + c + ')'; // ч/б + контраст и в скриншоте
+    ctx.filter = 'grayscale(1)'; // затемнение уже в красках стиля — тут только обесцвечивание
     const filterOk = ctx.filter && ctx.filter !== 'none'; // старые Safari игнорируют фильтр
     ctx.drawImage(src, 0, 0);
     ctx.filter = 'none';
     if (!filterOk) {
-      // запасной путь: ручное обесцвечивание с контрастом, попиксельно
+      // запасной путь: ручное обесцвечивание, попиксельно
       const im = ctx.getImageData(0, 0, out.width, out.height);
       const d = im.data;
       for (let i = 0; i < d.length; i += 4) {
-        let v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
-        v = Math.max(0, Math.min(255, (v / 255 - 0.5) * c * 255 + 127.5));
+        const v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
         d[i] = d[i+1] = d[i+2] = v;
       }
       ctx.putImageData(im, 0, 0);
