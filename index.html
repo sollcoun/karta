@@ -19,8 +19,7 @@
     --text-tertiary: #86868b;
   }
   html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
-  #map { position: absolute; inset: 0; }
-  #map canvas { filter: grayscale(1); } /* строгий ч/б: убирает голубизну воды и подписей */
+  #map { position: absolute; inset: 0; } /* ч/б + контраст применяются из JS (ползунок «Контраст») */
 
   /* --- панель: frosted glass --- */
   #panel {
@@ -179,6 +178,10 @@
     <label class="slider-label"><span>Толщина линий</span><span id="lineVal" class="val">1.0×</span></label>
     <div class="inline"><input type="range" id="lineSize" min="0.5" max="2.5" step="0.1" value="1"></div>
   </div>
+  <div class="row">
+    <label class="slider-label"><span>Контраст ч/б</span><span id="contrastVal" class="val">1.2×</span></label>
+    <div class="inline"><input type="range" id="contrast" min="1" max="1.8" step="0.05" value="1.2"></div>
+  </div>
   <div class="chk"><input type="checkbox" id="labelsOn" checked><label for="labelsOn">Показывать подписи</label></div>
   <div class="chk"><input type="checkbox" id="ruNames" checked><label for="ruNames">Названия по-русски</label></div>
 
@@ -222,19 +225,41 @@ map.addControl(new maplibregl.FullscreenControl(), 'top-left');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 150 }), 'bottom-left');
 
 // --- базовые значения свойств стиля для пересчёта от оригинала ---
+// --- ч/б с контрастом: экран и скриншот используют один коэффициент ---
+const mapEl = document.getElementById('map');
+function applyContrast(c) {
+  c = +c;
+  mapEl.style.filter = 'grayscale(1) contrast(' + c + ')';
+  document.getElementById('contrastVal').textContent = c.toFixed(2) + '×';
+}
+applyContrast(document.getElementById('contrast').value);
+document.getElementById('contrast').addEventListener('input', e => {
+  applyContrast(e.target.value);
+  saveSettings();
+});
+
 let labelLayers = []; // {id, expr}
 let lineLayers = [];  // {id, expr}
 map.on('load', () => {
   for (const l of map.getStyle().layers) {
     if (l.type === 'symbol') {
+      // подписи — чистый чёрный с белым ореолом
+      map.setPaintProperty(l.id, 'text-color', '#000000');
+      map.setPaintProperty(l.id, 'text-halo-color', '#ffffff');
       if (l.layout && l.layout['text-size'])
         labelLayers.push({ id: l.id, expr: l.layout['text-size'], field: l.layout['text-field'] });
     }
     if (l.type === 'line' && l.paint && l.paint['line-width'])
       lineLayers.push({ id: l.id, expr: l.paint['line-width'] });
+    // вода — светлая нейтрально-серая, без голубизны и без лишней темноты
+    if (/water/.test(l.id) || l['source-layer'] === 'water') {
+      if (l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#e4e4e4');
+      if (l.type === 'line') map.setPaintProperty(l.id, 'line-color', '#dcdcdc');
+    }
   }
   applyRuNames(document.getElementById('ruNames').checked);
   restoreSettings();
+  applyContrast(document.getElementById('contrast').value);
   applyLabelScale(+document.getElementById('labelSize').value);
   applyLineScale(+document.getElementById('lineSize').value);
   const vis = document.getElementById('labelsOn').checked ? 'visible' : 'none';
@@ -242,7 +267,7 @@ map.on('load', () => {
 });
 
 // --- запоминание настроек в браузере ---
-const PERSIST = ['labelSize', 'lineSize', 'title', 'labelsOn', 'ruNames'];
+const PERSIST = ['labelSize', 'lineSize', 'contrast', 'title', 'labelsOn', 'ruNames'];
 const qualitySeg = document.getElementById('qualitySeg');
 function setQuality(v) {
   qualitySeg.dataset.value = String(v);
@@ -411,16 +436,18 @@ document.getElementById('shotBtn').onclick = async () => {
     const out = document.createElement('canvas');
     out.width = src.width; out.height = src.height;
     const ctx = out.getContext('2d');
-    ctx.filter = 'grayscale(1)'; // ч/б и в скриншоте, а не только на экране
+    const c = +document.getElementById('contrast').value;
+    ctx.filter = 'grayscale(1) contrast(' + c + ')'; // ч/б + контраст и в скриншоте
     const filterOk = ctx.filter && ctx.filter !== 'none'; // старые Safari игнорируют фильтр
     ctx.drawImage(src, 0, 0);
     ctx.filter = 'none';
     if (!filterOk) {
-      // запасной путь: ручное обесцвечивание попиксельно
+      // запасной путь: ручное обесцвечивание с контрастом, попиксельно
       const im = ctx.getImageData(0, 0, out.width, out.height);
       const d = im.data;
       for (let i = 0; i < d.length; i += 4) {
-        const v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
+        let v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
+        v = Math.max(0, Math.min(255, (v / 255 - 0.5) * c * 255 + 127.5));
         d[i] = d[i+1] = d[i+2] = v;
       }
       ctx.putImageData(im, 0, 0);
