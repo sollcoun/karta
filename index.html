@@ -78,23 +78,23 @@
   #cities { display: flex; flex-wrap: wrap; gap: 5px; }
   #cities button { width: auto; padding: 6px 12px; font-size: 12px; border-radius: 8px; }
 
-  select {
-    width: 100%; padding: 9px 12px; font-size: 13px; font-family: inherit; color: var(--text);
-    background: var(--bg-field) url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%236e6e73' stroke-width='1.5' fill='none' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 12px center;
-    border: none; border-radius: 10px; outline: none;
-    -webkit-appearance: none; appearance: none; cursor: pointer;
-    transition: box-shadow .15s ease;
-  }
-
   #shotBtn {
     background: var(--accent); color: #fff; font-weight: 600; font-size: 14px;
     padding: 12px; border-radius: 12px; letter-spacing: -0.1px;
   }
   #shotBtn:hover { background: var(--accent-hover); }
 
+  .sec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--text-tertiary); margin: 18px 0 8px; }
+  .sec:first-of-type { margin-top: 6px; }
+  .slider-label { display: flex; justify-content: space-between; align-items: center; }
+
+  .segmented { display: flex; gap: 2px; background: rgba(120, 120, 128, 0.16); padding: 2px; border-radius: 9px; }
+  .segmented button { flex: 1; width: auto; background: transparent; border-radius: 7px; padding: 7px 0; font-size: 13px; font-weight: 500; }
+  .segmented button:hover { background: transparent; }
+  .segmented button.on { background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); font-weight: 600; }
+
   #status { font-size: 12px; color: #34c759; margin-top: 8px; min-height: 16px; font-weight: 500; }
 
-  .hint { font-size: 11px; color: var(--text-tertiary); line-height: 1.5; margin-top: 14px; border-top: 0.5px solid rgba(0, 0, 0, 0.08); padding-top: 12px; }
   hr { border: none; border-top: 0.5px solid rgba(0, 0, 0, 0.08); margin: 14px 0; }
 
   #togglePanel {
@@ -141,7 +141,7 @@
     }
     #togglePanel { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); right: 12px; padding: 11px 20px; font-size: 14px; }
     /* 16px, чтобы iOS не приближал страницу при вводе */
-    input[type=text], input[type=search], select { font-size: 16px; padding: 11px 14px; }
+    input[type=text], input[type=search] { font-size: 16px; padding: 11px 14px; }
     button { padding: 11px 14px; font-size: 14px; }
     #cities button { padding: 9px 14px; font-size: 13px; }
     .chk { font-size: 14px; padding: 5px 0; }
@@ -158,63 +158,49 @@
 
 <button id="togglePanel">☰ Панель</button>
 <aside id="panel">
-  <button id="hideBtn" title="Скрыть панель (не попадает на скриншот)">✕</button>
-  <h1>Ситуативка — ч/б карта</h1>
+  <button id="hideBtn" title="Скрыть панель (на скриншот не попадает)">✕</button>
+  <h1>Ситуативка</h1>
 
+  <div class="sec">Поиск</div>
   <div class="row">
-    <label for="search">Поиск места (город, улица, координаты)</label>
     <div class="inline">
-      <input type="search" id="search" placeholder="напр. Ленина 1, Тула или 54.19, 37.62">
-      <button id="searchBtn" style="width:auto">Найти</button>
+      <input type="search" id="search" placeholder="Город, улица или 54.19, 37.62">
+      <button id="searchBtn">Найти</button>
     </div>
     <div id="results"></div>
   </div>
 
-  <hr>
-
+  <div class="sec">Отображение</div>
   <div class="row">
-    <label>Размер подписей улиц: <span id="labelVal" class="val">1.0×</span></label>
+    <label class="slider-label"><span>Подписи улиц</span><span id="labelVal" class="val">1.0×</span></label>
     <div class="inline"><input type="range" id="labelSize" min="0.5" max="3" step="0.1" value="1"></div>
   </div>
-
   <div class="row">
-    <label>Толщина линий (дорог, границ): <span id="lineVal" class="val">1.0×</span></label>
+    <label class="slider-label"><span>Толщина линий</span><span id="lineVal" class="val">1.0×</span></label>
     <div class="inline"><input type="range" id="lineSize" min="0.5" max="2.5" step="0.1" value="1"></div>
   </div>
+  <div class="chk"><input type="checkbox" id="labelsOn" checked><label for="labelsOn">Показывать подписи</label></div>
+  <div class="chk"><input type="checkbox" id="ruNames" checked><label for="ruNames">Названия по-русски</label></div>
 
-  <div class="chk"><input type="checkbox" id="labelsOn" checked><label for="labelsOn" style="margin:0">Показывать подписи</label></div>
-  <div class="chk"><input type="checkbox" id="ruNames" checked><label for="ruNames" style="margin:0">Подписи по-русски (где есть)</label></div>
+  <div class="sec">Города РБ</div>
+  <div id="cities"></div>
 
+  <div class="sec">Скриншот</div>
   <div class="row">
-    <label>Быстрый переход по РБ:</label>
-    <div id="cities" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+    <label>Разрешение</label>
+    <div class="segmented" id="qualitySeg">
+      <button type="button" data-v="1">1×</button>
+      <button type="button" data-v="2" class="on">2×</button>
+      <button type="button" data-v="3">3×</button>
+      <button type="button" data-v="4">4×</button>
+    </div>
+  </div>
+  <div class="row">
+    <input type="text" id="title" placeholder="Заголовок схемы (необязательно)">
   </div>
 
-  <hr>
-
-  <div class="row">
-    <label for="quality">Разрешение скриншота</label>
-    <select id="quality" style="width:100%;padding:5px;font-size:13px">
-      <option value="1">1× — как на экране</option>
-      <option value="2" selected>2× — для документов</option>
-      <option value="3">3× — для печати</option>
-      <option value="4">4× — максимальное</option>
-    </select>
-  </div>
-
-  <div class="row">
-    <label for="title">Заголовок на скриншоте (необязательно)</label>
-    <input type="text" id="title" placeholder="напр. Ситуационная схема, ул. Ленина">
-  </div>
-
-  <button id="shotBtn" class="primary">📷 Сохранить скриншот (PNG)</button>
+  <button id="shotBtn">📷 Сохранить скриншот</button>
   <div id="status"></div>
-
-  <div class="hint">
-    Карта: ч/б стиль, данные OpenStreetMap. Нужен интернет. Старт — Минск, есть быстрые кнопки городов РБ.<br>
-    Масштаб: колесо мыши / Ctrl+колесо. Перемещение: мышью.<br>
-    Скриншот сохраняется в «Загрузки»: чистая карта, заголовок только если заполнен. Панель на скриншот не попадает.
-  </div>
 </aside>
 
 <script>
@@ -256,9 +242,20 @@ map.on('load', () => {
 });
 
 // --- запоминание настроек в браузере ---
-const PERSIST = ['labelSize', 'lineSize', 'quality', 'title', 'labelsOn', 'ruNames'];
+const PERSIST = ['labelSize', 'lineSize', 'title', 'labelsOn', 'ruNames'];
+const qualitySeg = document.getElementById('qualitySeg');
+function setQuality(v) {
+  qualitySeg.dataset.value = String(v);
+  qualitySeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === String(v)));
+}
+qualitySeg.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  setQuality(b.dataset.v);
+  saveSettings();
+});
 function saveSettings() {
-  const o = {};
+  const o = { quality: qualitySeg.dataset.value };
   for (const id of PERSIST) {
     const el = document.getElementById(id);
     o[id] = el.type === 'checkbox' ? el.checked : el.value;
@@ -274,6 +271,7 @@ function restoreSettings() {
       if (el.type === 'checkbox') el.checked = o[id];
       else el.value = o[id];
     }
+    if (o.quality) setQuality(o.quality);
     document.getElementById('labelVal').textContent = (+document.getElementById('labelSize').value).toFixed(1) + '×';
     document.getElementById('lineVal').textContent = (+document.getElementById('lineSize').value).toFixed(1) + '×';
   } catch (e) { /* пусто — настройки по умолчанию */ }
@@ -402,7 +400,7 @@ function drawOverlays(ctx, W, H) {
 // --- сохранение скриншота в высоком разрешении ---
 document.getElementById('shotBtn').onclick = async () => {
   const status = document.getElementById('status');
-  const k = +document.getElementById('quality').value;
+  const k = +qualitySeg.dataset.value;
   const prev = window.devicePixelRatio;
   try {
     status.textContent = 'Готовим изображение…';
@@ -442,7 +440,6 @@ document.getElementById('shotBtn').onclick = async () => {
   }
 };
 
-document.getElementById('quality').addEventListener('change', saveSettings);
 document.getElementById('title').addEventListener('input', saveSettings);
 
 // --- скрытие панели ---
