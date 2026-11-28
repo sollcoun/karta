@@ -103,7 +103,7 @@
 
   /* --- режим «ножниц»: выделение области для скриншота --- */
   #snipOverlay { position: absolute; inset: 0; z-index: 9; display: none; cursor: crosshair; }
-  body.snipping #snipOverlay { display: block; }
+  body.snipping #snipOverlay, body.framing #snipOverlay { display: block; }
   body.snipping #map { cursor: crosshair; }
   #snipRect {
     position: absolute; display: none; box-sizing: border-box;
