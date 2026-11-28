@@ -278,6 +278,10 @@
   <button id="frameBtn">⬜ Кадр 100×100</button>
   <button id="snipBtn">✂️ Скриншот области</button>
   <button id="shotBtn">📷 Сохранить скриншот</button>
+  <div class="row" style="margin-top:12px">
+    <label class="slider-label"><span>Размер кадра</span><span id="frameVal" class="val">100 px</span></label>
+    <div class="inline"><input type="range" id="frameSize" min="20" max="800" step="10" value="100"></div>
+  </div>
   <div id="status"></div>
   <img id="shotPreview" title="Последний скриншот (100×100) — клик откроет полный">
 </aside>
@@ -399,7 +403,7 @@ map.on('load', () => {
 });
 
 // --- запоминание настроек в браузере ---
-const PERSIST = ['labelSize', 'lineSize', 'contrast', 'title', 'labelsOn', 'ruNames'];
+const PERSIST = ['labelSize', 'lineSize', 'contrast', 'title', 'labelsOn', 'ruNames', 'frameSize'];
 const qualitySeg = document.getElementById('qualitySeg');
 function setQuality(v) {
   qualitySeg.dataset.value = String(v);
@@ -432,6 +436,7 @@ function restoreSettings() {
     if (o.theme) applyTheme(o.theme);
     document.getElementById('labelVal').textContent = (+document.getElementById('labelSize').value).toFixed(1) + '×';
     document.getElementById('lineVal').textContent = (+document.getElementById('lineSize').value).toFixed(1) + '×';
+    updateFrameUI();
   } catch (e) { /* пусто — настройки по умолчанию */ }
 }
 
@@ -655,12 +660,25 @@ const frame100 = document.getElementById('frame100');
 const snipHint = document.getElementById('snipHint');
 const HINTS = {
   snip: 'Выделите область мышью — сохранится только она. Esc — отмена',
-  frame: 'Двигайте квадрат 100×100 — сохранится то, что в нём. Клик — снять. Esc — отмена'
+  frame: () => 'Квадрат ' + frameSide() + '×' + frameSide() + ' — сохранится то, что в нём. Клик — снять. Esc — отмена'
 };
 let snip = null; // {x0, y0, x?, y?, w?, h?}
 
 const isFraming = () => document.body.classList.contains('framing');
 const isSnipping = () => document.body.classList.contains('snipping');
+
+// размер квадрата задаёт пользователь
+const frameSizeEl = document.getElementById('frameSize');
+function frameSide() { return +frameSizeEl.value || 100; }
+function updateFrameUI() {
+  const s = frameSide();
+  document.getElementById('frameVal').textContent = s + ' px';
+  document.getElementById('frameBtn').textContent = '⬜ Кадр ' + s + '×' + s;
+  frame100.style.width = s + 'px';
+  frame100.style.height = s + 'px';
+}
+frameSizeEl.addEventListener('input', () => { updateFrameUI(); saveSettings(); });
+updateFrameUI();
 
 function stopModes() {
   document.body.classList.remove('snipping', 'framing');
@@ -675,8 +693,8 @@ function startSnip() {
 function startFrame() {
   stopModes();
   document.body.classList.add('framing');
-  snipHint.textContent = HINTS.frame;
-  frame100.style.left = '-200px'; // до первого движения курсора кадр за экраном
+  snipHint.textContent = HINTS.frame();
+  frame100.style.left = '-10000px'; // до первого движения курсора кадр за экраном
 }
 
 document.getElementById('snipBtn').onclick = () => isSnipping() ? stopModes() : startSnip();
@@ -694,12 +712,13 @@ snipOverlay.addEventListener('pointerdown', e => {
 
 function moveFrame(px, py) {
   // квадрат центрируется на курсоре и не выходит за края карты
+  const half = frameSide() / 2;
   const W = snipOverlay.clientWidth, H = snipOverlay.clientHeight;
-  const x = Math.max(50, Math.min(W - 50, px));
-  const y = Math.max(50, Math.min(H - 50, py));
-  frame100.style.left = (x - 50) + 'px';
-  frame100.style.top = (y - 50) + 'px';
-  return { x: x - 50, y: y - 50 };
+  const x = Math.max(half, Math.min(W - half, px));
+  const y = Math.max(half, Math.min(H - half, py));
+  frame100.style.left = (x - half) + 'px';
+  frame100.style.top = (y - half) + 'px';
+  return { x: x - half, y: y - half };
 }
 
 snipOverlay.addEventListener('pointermove', e => {
@@ -713,18 +732,19 @@ snipOverlay.addEventListener('pointermove', e => {
 
 snipOverlay.addEventListener('pointerup', async e => {
   if (isFraming()) { // квадрат = ровно то, что видно внутри рамки на экране
+    const side = frameSide();
     const { x, y } = moveFrame(e.clientX, e.clientY);
     const status = document.getElementById('status');
     try {
       const dpr = window.devicePixelRatio || 1;
       const src = map.getCanvas();
-      const s = Math.round(100 * dpr);
+      const s = Math.round(side * dpr);
       const out = document.createElement('canvas');
-      out.width = 100; out.height = 100;
+      out.width = side; out.height = side;
       const ctx = out.getContext('2d');
-      blitProcessed(ctx, src, Math.round(x * dpr), Math.round(y * dpr), s, s, 100, 100);
-      download(out, stampName('кадр_100x100_'));
-      status.textContent = 'Кадр сохранён: 100×100 px';
+      blitProcessed(ctx, src, Math.round(x * dpr), Math.round(y * dpr), s, s, side, side);
+      download(out, stampName('кадр_' + side + 'x' + side + '_'));
+      status.textContent = 'Кадр сохранён: ' + side + '×' + side + ' px';
     } catch (err) {
       status.textContent = 'Ошибка: ' + err.message;
     }
