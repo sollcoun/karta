@@ -129,6 +129,13 @@
 
   #status { font-size: 12px; color: #34c759; margin-top: 8px; min-height: 16px; font-weight: 500; }
 
+  /* миниатюра последнего скриншота: 100×100, автокадр из центра */
+  #shotPreview {
+    display: none; width: 100px; height: 100px; margin-top: 10px;
+    border-radius: 10px; border: 0.5px solid var(--border); cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); object-fit: cover;
+  }
+
   hr { border: none; border-top: 0.5px solid var(--border); margin: 14px 0; }
 
   #togglePanel {
@@ -262,6 +269,7 @@
   <button id="snipBtn">✂️ Скриншот области</button>
   <button id="shotBtn">📷 Сохранить скриншот</button>
   <div id="status"></div>
+  <img id="shotPreview" title="Последний скриншот (100×100) — клик откроет полный">
 </aside>
 
 <script>
@@ -585,7 +593,28 @@ function download(canvas, name) {
   a.download = name;
   a.href = canvas.toDataURL('image/png');
   a.click();
+  showPreview(canvas, name);
 }
+
+// миниатюра 100×100 последнего скриншота (центральный квадрат), клик — открыть полный файл
+let lastShotUrl = null;
+function showPreview(canvas, name) {
+  const s = Math.min(canvas.width, canvas.height);
+  const c = document.createElement('canvas');
+  c.width = c.height = 100;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(canvas, (canvas.width - s) / 2, (canvas.height - s) / 2, s, s, 0, 0, 100, 100);
+  lastShotUrl = canvas.toDataURL('image/png');
+  const p = document.getElementById('shotPreview');
+  p.src = c.toDataURL('image/png');
+  p.alt = name;
+  p.style.display = 'block';
+}
+document.getElementById('shotPreview').onclick = () => {
+  if (!lastShotUrl) return;
+  const w = window.open();
+  if (w) { w.document.write('<img src="' + lastShotUrl + '" style="max-width:100%">'); }
+};
 
 // --- сохранение скриншота в высоком разрешении ---
 document.getElementById('shotBtn').onclick = async () => {
