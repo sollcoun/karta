@@ -98,6 +98,25 @@
     padding: 12px; border-radius: 12px; letter-spacing: -0.1px;
   }
   #shotBtn:hover { background: var(--accent-hover); }
+  #snipBtn { margin-bottom: 8px; }
+  body.snipping #snipBtn { box-shadow: 0 0 0 3.5px rgba(0, 122, 255, 0.35); }
+
+  /* --- режим «ножниц»: выделение области для скриншота --- */
+  #snipOverlay { position: absolute; inset: 0; z-index: 9; display: none; cursor: crosshair; }
+  body.snipping #snipOverlay { display: block; }
+  body.snipping #map { cursor: crosshair; }
+  #snipRect {
+    position: absolute; display: none; box-sizing: border-box;
+    border: 1.5px dashed var(--accent); background: rgba(0, 122, 255, 0.08);
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25); /* затемняет всё вне рамки */
+  }
+  #snipHint {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    background: var(--panel-bg); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
+    padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--text);
+    border: 0.5px solid var(--border); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+    pointer-events: none; white-space: nowrap;
+  }
 
   .sec { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .07em; color: var(--text-tertiary); margin: 18px 0 8px; }
   .sec:first-of-type { margin-top: 6px; }
@@ -181,6 +200,11 @@
 <body>
 <div id="map"></div>
 
+<div id="snipOverlay">
+  <div id="snipHint">Выделите область мышью — сохранится только она. Esc — отмена</div>
+  <div id="snipRect"></div>
+</div>
+
 <button id="togglePanel">☰ Панель</button>
 <aside id="panel">
   <button id="hideBtn" title="Скрыть панель (на скриншот не попадает)">✕</button>
@@ -235,6 +259,7 @@
     <input type="text" id="title" placeholder="Заголовок схемы (необязательно)">
   </div>
 
+  <button id="snipBtn">✂️ Скриншот области</button>
   <button id="shotBtn">📷 Сохранить скриншот</button>
   <div id="status"></div>
 </aside>
@@ -497,13 +522,14 @@ document.getElementById('searchBtn').onclick = doSearch;
 document.getElementById('search').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 
 // --- оформление скриншота: только заголовок (если заполнен) ---
-function drawOverlays(ctx, W, H) {
-  const k = W / map.getContainer().clientWidth; // пикселей на «экранный» пиксель
+function drawOverlays(ctx, W, H, kk) {
+  const k = kk || W / map.getContainer().clientWidth; // пикселей на «экранный» пиксель
   const title = document.getElementById('title').value.trim();
   if (!title) return;
   const dark = document.body.classList.contains('dark');
   ctx.font = 'bold ' + Math.round(26 * k) + 'px Arial';
   const tw = ctx.measureText(title).width;
+  if (tw + 60 * k > W) return; // плашка не влезает в фрагмент — не рисуем
   ctx.fillStyle = dark ? 'rgba(20,20,22,0.92)' : 'rgba(255,255,255,0.92)';
   ctx.fillRect(16 * k, 16 * k, tw + 28 * k, 42 * k);
   ctx.strokeStyle = dark ? '#fff' : '#000'; ctx.lineWidth = Math.max(1, 1 * k);
@@ -512,50 +538,124 @@ function drawOverlays(ctx, W, H) {
   ctx.fillText(title, 30 * k, 45 * k);
 }
 
+// перенос фрагмента канваса карты с ч/б-обработкой (тема учитывается)
+function blitProcessed(ctx, src, sx, sy, sw, sh) {
+  const dark = document.body.classList.contains('dark');
+  ctx.filter = dark ? 'grayscale(1) invert(1)' : 'grayscale(1)';
+  const filterOk = ctx.filter && ctx.filter !== 'none'; // старые Safari игнорируют фильтр
+  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+  ctx.filter = 'none';
+  if (!filterOk) {
+    // запасной путь: ручное обесцвечивание (+инверсия в тёмной теме), попиксельно
+    const im = ctx.getImageData(0, 0, sw, sh);
+    const d = im.data;
+    for (let i = 0; i < d.length; i += 4) {
+      let v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
+      if (dark) v = 255 - v;
+      d[i] = d[i+1] = d[i+2] = v;
+    }
+    ctx.putImageData(im, 0, 0);
+  }
+}
+
+// рендер в выбранном разрешении и возврат полного канваса карты
+async function renderAtQuality(k) {
+  const prev = window.devicePixelRatio;
+  try {
+    Object.defineProperty(window, 'devicePixelRatio', { value: k, configurable: true });
+    map.resize();
+    await new Promise(r => map.once('idle', r));
+    return map.getCanvas();
+  } finally {
+    // восстанавливаем после того, как вызывающий заберёт канвас
+    setTimeout(() => {
+      Object.defineProperty(window, 'devicePixelRatio', { value: prev, configurable: true });
+      map.resize();
+    }, 0);
+  }
+}
+
+function stampName(prefix) {
+  const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+  return prefix + ts + '.png';
+}
+
+function download(canvas, name) {
+  const a = document.createElement('a');
+  a.download = name;
+  a.href = canvas.toDataURL('image/png');
+  a.click();
+}
+
 // --- сохранение скриншота в высоком разрешении ---
 document.getElementById('shotBtn').onclick = async () => {
   const status = document.getElementById('status');
   const k = +qualitySeg.dataset.value;
-  const prev = window.devicePixelRatio;
   try {
     status.textContent = 'Готовим изображение…';
-    Object.defineProperty(window, 'devicePixelRatio', { value: k, configurable: true });
-    map.resize();
-    await new Promise(r => map.once('idle', r));
-    const src = map.getCanvas();
+    const src = await renderAtQuality(k);
     const out = document.createElement('canvas');
     out.width = src.width; out.height = src.height;
     const ctx = out.getContext('2d');
-    const dark = document.body.classList.contains('dark');
-    ctx.filter = dark ? 'grayscale(1) invert(1)' : 'grayscale(1)'; // затемнение уже в красках стиля
-    const filterOk = ctx.filter && ctx.filter !== 'none'; // старые Safari игнорируют фильтр
-    ctx.drawImage(src, 0, 0);
-    ctx.filter = 'none';
-    if (!filterOk) {
-      // запасной путь: ручное обесцвечивание (+инверсия в тёмной теме), попиксельно
-      const im = ctx.getImageData(0, 0, out.width, out.height);
-      const d = im.data;
-      for (let i = 0; i < d.length; i += 4) {
-        let v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
-        if (dark) v = 255 - v;
-        d[i] = d[i+1] = d[i+2] = v;
-      }
-      ctx.putImageData(im, 0, 0);
-    }
-    drawOverlays(ctx, out.width, out.height);
-    const a = document.createElement('a');
-    const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-    a.download = 'схема_' + ts + '.png';
-    a.href = out.toDataURL('image/png');
-    a.click();
+    blitProcessed(ctx, src, 0, 0, out.width, out.height);
+    drawOverlays(ctx, out.width, out.height, k);
+    download(out, stampName('схема_'));
     status.textContent = 'Сохранено: ' + out.width + '×' + out.height + ' px';
   } catch (e) {
     status.textContent = 'Ошибка: ' + e.message;
-  } finally {
-    Object.defineProperty(window, 'devicePixelRatio', { value: prev, configurable: true });
-    map.resize();
   }
 };
+
+// --- «ножницы»: скриншот выделенной области ---
+const snipOverlay = document.getElementById('snipOverlay');
+const snipRect = document.getElementById('snipRect');
+let snip = null; // {x0, y0, x?, y?, w?, h?}
+
+function startSnip() { document.body.classList.add('snipping'); snipRect.style.display = 'none'; }
+function stopSnip() { document.body.classList.remove('snipping'); snip = null; }
+
+document.getElementById('snipBtn').onclick = () => {
+  if (document.body.classList.contains('snipping')) stopSnip();
+  else startSnip();
+};
+window.addEventListener('keydown', e => { if (e.key === 'Escape') stopSnip(); });
+snipOverlay.addEventListener('contextmenu', e => e.preventDefault());
+
+snipOverlay.addEventListener('pointerdown', e => {
+  if (!e.isPrimary) return;
+  snip = { x0: e.clientX, y0: e.clientY };
+  snipRect.style.display = 'block';
+  try { snipOverlay.setPointerCapture(e.pointerId); } catch (err) {} // синтетические события не захватываются
+});
+snipOverlay.addEventListener('pointermove', e => {
+  if (!snip) return;
+  const x = Math.min(snip.x0, e.clientX), y = Math.min(snip.y0, e.clientY);
+  const w = Math.abs(e.clientX - snip.x0), h = Math.abs(e.clientY - snip.y0);
+  Object.assign(snipRect.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+  snip.x = x; snip.y = y; snip.w = w; snip.h = h;
+});
+snipOverlay.addEventListener('pointerup', async e => {
+  if (!snip || snip.w === undefined) { stopSnip(); return; } // клик без выделения
+  const { x, y, w, h } = snip;
+  stopSnip();
+  if (w < 10 || h < 10) return; // слишком мелкое выделение — считаем отменой
+
+  const status = document.getElementById('status');
+  const k = +qualitySeg.dataset.value;
+  try {
+    status.textContent = 'Готовим изображение…';
+    const src = await renderAtQuality(k);
+    const out = document.createElement('canvas');
+    out.width = Math.round(w * k); out.height = Math.round(h * k);
+    const ctx = out.getContext('2d');
+    blitProcessed(ctx, src, Math.round(x * k), Math.round(y * k), out.width, out.height);
+    drawOverlays(ctx, out.width, out.height, k); // заголовок — в углу фрагмента
+    download(out, stampName('схема_область_'));
+    status.textContent = 'Сохранено: ' + out.width + '×' + out.height + ' px';
+  } catch (err) {
+    status.textContent = 'Ошибка: ' + err.message;
+  }
+});
 
 document.getElementById('title').addEventListener('input', saveSettings);
 
