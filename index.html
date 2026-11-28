@@ -255,7 +255,22 @@
     <label class="slider-label"><span>Контраст ч/б</span><span id="contrastVal" class="val">1.3×</span></label>
     <div class="inline"><input type="range" id="contrast" min="1" max="2" step="0.05" value="1.3"></div>
   </div>
-  <div class="chk"><input type="checkbox" id="labelsOn" checked><label for="labelsOn">Показывать подписи</label></div>
+  <div class="row">
+    <label class="slider-label"><span>Стиль</span></label>
+    <div class="segmented" id="styleSeg">
+      <button data-v="normal" class="on">Обычный</button>
+      <button data-v="bp">Чертёж</button>
+    </div>
+  </div>
+  <div class="row">
+    <label class="slider-label"><span>Подписи</span></label>
+    <div class="segmented" id="labelSeg">
+      <button data-v="all" class="on">Все</button>
+      <button data-v="streets">Улицы</button>
+      <button data-v="places">Города</button>
+      <button data-v="off">Выкл</button>
+    </div>
+  </div>
   <div class="chk"><input type="checkbox" id="ruNames" checked><label for="ruNames">Названия по-русски</label></div>
 
   <div class="sec">Города РБ</div>
@@ -323,10 +338,16 @@ themeSeg.addEventListener('click', e => {
   applyTheme(b.dataset.v);
   saveSettings();
 });
-// применяем сохранённую тему сразу, до загрузки карты — без вспышки светлой
+// применяем сохранённые тему, стиль и подписи сразу, до загрузки карты — без вспышки светлой
 try {
-  const t0 = JSON.parse(localStorage.getItem('kartaChB') || '{}').theme;
-  if (t0) applyTheme(t0);
+  const s0 = JSON.parse(localStorage.getItem('kartaChB') || '{}');
+  if (s0.theme) applyTheme(s0.theme);
+  for (const [key, id] of [['style', 'styleSeg'], ['labels', 'labelSeg']]) {
+    if (!s0[key]) continue;
+    const seg = document.getElementById(id);
+    seg.dataset.value = s0[key];
+    seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === s0[key]));
+  }
 } catch (e) {}
 mapEl.style.filter = 'grayscale(1)'; // обесцвечивание на весь контейнер карты
 
@@ -356,20 +377,38 @@ function darkenColor(s, f) {
   return s;
 }
 
-let inkLayers = []; // {id, prop, original} — линии и застройка, темнеют от ползунка
-function applyInk(c) {
+// --- краски: ползунок «Контраст» темнит линии, «Стиль: Чертёж» переводит карту в чертёжный вид ---
+let inkLayers = []; // {id, prop, original, kind}: line | building | water-fill | water-line | fill | background
+
+// единая точка применения красок (контраст + чертёж)
+function applyStyle() {
+  if (!map.isStyleLoaded()) return;
+  const c = +document.getElementById('contrast').value || 1.3;
   const f = 1 / c; // во сколько раз темнее исходного
+  const bp = document.getElementById('styleSeg').dataset.value === 'bp';
   for (const L of inkLayers) {
-    try { map.setPaintProperty(L.id, L.prop, darkenValue(L.original, f)); } catch (e) {}
+    let v;
+    if (L.kind === 'line') v = darkenValue(L.original, f);
+    else if (L.kind === 'building') v = bp ? '#ffffff' : darkenValue(L.original, f);
+    else if (L.kind === 'water-fill') v = bp ? '#ffffff' : '#e4e4e4';
+    else if (L.kind === 'water-line') v = bp ? '#000000' : '#dcdcdc';
+    else if (L.kind === 'background') v = bp ? '#ffffff' : L.original;
+    else v = bp ? '#ffffff' : L.original; // прочие заливки (кварталы, парки) — в чертеже белые
+    try { map.setPaintProperty(L.id, L.prop, v); } catch (e) {}
+    // в чертеже дома и вода — белый с чёрным контуром
+    if (L.kind === 'building' || L.kind === 'water-fill') {
+      try { map.setPaintProperty(L.id, 'fill-outline-color', bp ? '#000000' : 'rgba(0,0,0,0)'); } catch (e) {}
+    }
   }
+  applyLineScale(+document.getElementById('lineSize').value * (bp ? 0.7 : 1)); // в чертеже линии тоньше
   document.getElementById('contrastVal').textContent = c.toFixed(2) + '×';
 }
 document.getElementById('contrast').addEventListener('input', e => {
-  applyInk(+e.target.value);
+  applyStyle();
   saveSettings();
 });
 
-let labelLayers = []; // {id, expr}
+let labelLayers = []; // {id, expr, field, sourceLayer}
 let lineLayers = [];  // {id, expr}
 map.on('load', () => {
   for (const l of map.getStyle().layers) {
@@ -378,32 +417,32 @@ map.on('load', () => {
       map.setPaintProperty(l.id, 'text-color', '#000000');
       map.setPaintProperty(l.id, 'text-halo-color', '#ffffff');
       if (l.layout && l.layout['text-size'])
-        labelLayers.push({ id: l.id, expr: l.layout['text-size'], field: l.layout['text-field'] });
+        labelLayers.push({ id: l.id, expr: l.layout['text-size'], field: l.layout['text-field'], sourceLayer: l['source-layer'] || '' });
     }
     if (l.type === 'line' && l.paint && l.paint['line-width'])
       lineLayers.push({ id: l.id, expr: l.paint['line-width'] });
-    // линии и застройка — снимаем исходные краски, их будет темнить ползунок «Контраст»
-    if (l.type === 'line' && l.paint && l.paint['line-color'] && !/water/.test(l.id) && l['source-layer'] !== 'water')
-      inkLayers.push({ id: l.id, prop: 'line-color', original: l.paint['line-color'] });
-    if (l.type === 'fill' && /building/.test(l.id) && l.paint && l.paint['fill-color'])
-      inkLayers.push({ id: l.id, prop: 'fill-color', original: l.paint['fill-color'] });
-    // вода — светлая нейтрально-серая, без голубизны и без лишней темноты
-    if (/water/.test(l.id) || l['source-layer'] === 'water') {
-      if (l.type === 'fill') map.setPaintProperty(l.id, 'fill-color', '#e4e4e4');
-      if (l.type === 'line') map.setPaintProperty(l.id, 'line-color', '#dcdcdc');
+    // снимаем исходные краски всех красящих слоёв — дальше всё решает applyStyle()
+    if (l.type === 'background')
+      inkLayers.push({ id: l.id, prop: 'background-color', original: l.paint['background-color'], kind: 'background' });
+    if (l.type === 'line' && l.paint && l.paint['line-color']) {
+      const isWater = /water/.test(l.id) || l['source-layer'] === 'water';
+      inkLayers.push({ id: l.id, prop: 'line-color', original: l.paint['line-color'], kind: isWater ? 'water-line' : 'line' });
+    }
+    if (l.type === 'fill' && l.paint && l.paint['fill-color']) {
+      const isWater = /water/.test(l.id) || l['source-layer'] === 'water';
+      const isBuilding = /building/.test(l.id) || l['source-layer'] === 'building';
+      inkLayers.push({ id: l.id, prop: 'fill-color', original: l.paint['fill-color'], kind: isBuilding ? 'building' : isWater ? 'water-fill' : 'fill' });
     }
   }
   applyRuNames(document.getElementById('ruNames').checked);
   restoreSettings();
-  applyInk(+document.getElementById('contrast').value);
+  applyStyle();
   applyLabelScale(+document.getElementById('labelSize').value);
-  applyLineScale(+document.getElementById('lineSize').value);
-  const vis = document.getElementById('labelsOn').checked ? 'visible' : 'none';
-  for (const { id } of labelLayers) map.setLayoutProperty(id, 'visibility', vis);
+  applyLabelFilter();
 });
 
 // --- запоминание настроек в браузере ---
-const PERSIST = ['labelSize', 'lineSize', 'contrast', 'title', 'labelsOn', 'ruNames', 'frameSize'];
+const PERSIST = ['labelSize', 'lineSize', 'contrast', 'title', 'ruNames', 'frameSize'];
 const qualitySeg = document.getElementById('qualitySeg');
 function setQuality(v) {
   qualitySeg.dataset.value = String(v);
@@ -416,7 +455,12 @@ qualitySeg.addEventListener('click', e => {
   saveSettings();
 });
 function saveSettings() {
-  const o = { quality: qualitySeg.dataset.value, theme: themeSeg.dataset.value || 'light' };
+  const o = {
+    quality: qualitySeg.dataset.value,
+    theme: themeSeg.dataset.value || 'light',
+    style: styleSeg.dataset.value || 'normal',
+    labels: labelSeg.dataset.value || 'all'
+  };
   for (const id of PERSIST) {
     const el = document.getElementById(id);
     o[id] = el.type === 'checkbox' ? el.checked : el.value;
@@ -434,6 +478,8 @@ function restoreSettings() {
     }
     if (o.quality) setQuality(o.quality);
     if (o.theme) applyTheme(o.theme);
+    if (o.style) segSet(styleSeg, o.style);
+    if (o.labels) segSet(labelSeg, o.labels);
     document.getElementById('labelVal').textContent = (+document.getElementById('labelSize').value).toFixed(1) + '×';
     document.getElementById('lineVal').textContent = (+document.getElementById('lineSize').value).toFixed(1) + '×';
     updateFrameUI();
@@ -501,11 +547,41 @@ document.getElementById('labelSize').addEventListener('input', e => {
 document.getElementById('lineSize').addEventListener('input', e => {
   const f = +e.target.value;
   document.getElementById('lineVal').textContent = f.toFixed(1) + '×';
-  clearTimeout(t2); t2 = setTimeout(() => { applyLineScale(f); saveSettings(); }, 150);
+  clearTimeout(t2); t2 = setTimeout(() => { applyStyle(); saveSettings(); }, 150);
 });
-document.getElementById('labelsOn').addEventListener('change', e => {
-  const v = e.target.checked ? 'visible' : 'none';
-  for (const { id } of labelLayers) map.setLayoutProperty(id, 'visibility', v);
+
+// --- фильтр подписей и стиль «чертёж» ---
+const styleSeg = document.getElementById('styleSeg');
+const labelSeg = document.getElementById('labelSeg');
+function segSet(seg, v) {
+  seg.dataset.value = v;
+  seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+}
+function applyLabelFilter() {
+  if (!map.isStyleLoaded()) return;
+  const mode = labelSeg.dataset.value || 'all';
+  for (const L of labelLayers) {
+    // place — города и населённые пункты; transportation_name — улицы и щиты; остальное — вода, аэродромы
+    const cat = L.sourceLayer === 'place' ? 'places' : L.sourceLayer === 'transportation_name' ? 'roads' : 'other';
+    const vis = mode === 'all' ? 'visible'
+      : mode === 'streets' ? (cat === 'roads' ? 'visible' : 'none')
+      : mode === 'places' ? (cat === 'places' ? 'visible' : 'none')
+      : 'none';
+    map.setLayoutProperty(L.id, 'visibility', vis);
+  }
+}
+styleSeg.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  segSet(styleSeg, b.dataset.v);
+  applyStyle();
+  saveSettings();
+});
+labelSeg.addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  segSet(labelSeg, b.dataset.v);
+  applyLabelFilter();
   saveSettings();
 });
 
