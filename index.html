@@ -110,6 +110,14 @@
     border: 1.5px dashed var(--accent); background: rgba(0, 122, 255, 0.08);
     box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25); /* затемняет всё вне рамки */
   }
+  /* кадр 100×100: квадрат ездит за курсором, внутри видно ровно то, что сохранится */
+  #frame100 {
+    position: absolute; width: 100px; height: 100px; display: none; box-sizing: border-box;
+    border: 2px solid var(--accent); border-radius: 4px; pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.25);
+  }
+  body.framing #frame100 { display: block; }
+  body.framing #snipOverlay { cursor: none; } /* курсор заменяет сам квадрат */
   #snipHint {
     position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
     background: var(--panel-bg); backdrop-filter: blur(24px); -webkit-backdrop-filter: blur(24px);
@@ -210,6 +218,7 @@
 <div id="snipOverlay">
   <div id="snipHint">Выделите область мышью — сохранится только она. Esc — отмена</div>
   <div id="snipRect"></div>
+  <div id="frame100"></div>
 </div>
 
 <button id="togglePanel">☰ Панель</button>
@@ -266,6 +275,7 @@
     <input type="text" id="title" placeholder="Заголовок схемы (необязательно)">
   </div>
 
+  <button id="frameBtn">⬜ Кадр 100×100</button>
   <button id="snipBtn">✂️ Скриншот области</button>
   <button id="shotBtn">📷 Сохранить скриншот</button>
   <div id="status"></div>
@@ -547,16 +557,17 @@ function drawOverlays(ctx, W, H, kk) {
   ctx.fillText(title, 30 * k, 45 * k);
 }
 
-// перенос фрагмента канваса карты с ч/б-обработкой (тема учитывается)
-function blitProcessed(ctx, src, sx, sy, sw, sh) {
+// перенос фрагмента канваса карты с ч/б-обработкой (тема учитывается); dw/dh — размер на выходе
+function blitProcessed(ctx, src, sx, sy, sw, sh, dw, dh) {
+  dw = dw || sw; dh = dh || sh;
   const dark = document.body.classList.contains('dark');
   ctx.filter = dark ? 'grayscale(1) invert(1)' : 'grayscale(1)';
   const filterOk = ctx.filter && ctx.filter !== 'none'; // старые Safari игнорируют фильтр
-  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, sw, sh);
+  ctx.drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh);
   ctx.filter = 'none';
   if (!filterOk) {
     // запасной путь: ручное обесцвечивание (+инверсия в тёмной теме), попиксельно
-    const im = ctx.getImageData(0, 0, sw, sh);
+    const im = ctx.getImageData(0, 0, dw, dh);
     const d = im.data;
     for (let i = 0; i < d.length; i += 4) {
       let v = d[i] * 0.299 + d[i+1] * 0.587 + d[i+2] * 0.114;
@@ -637,37 +648,91 @@ document.getElementById('shotBtn').onclick = async () => {
 };
 
 // --- «ножницы»: скриншот выделенной области ---
+// --- и «кадр 100×100»: квадрат за курсором, клик — сохранить именно его ---
 const snipOverlay = document.getElementById('snipOverlay');
 const snipRect = document.getElementById('snipRect');
+const frame100 = document.getElementById('frame100');
+const snipHint = document.getElementById('snipHint');
+const HINTS = {
+  snip: 'Выделите область мышью — сохранится только она. Esc — отмена',
+  frame: 'Двигайте квадрат 100×100 — сохранится то, что в нём. Клик — снять. Esc — отмена'
+};
 let snip = null; // {x0, y0, x?, y?, w?, h?}
 
-function startSnip() { document.body.classList.add('snipping'); snipRect.style.display = 'none'; }
-function stopSnip() { document.body.classList.remove('snipping'); snip = null; }
+const isFraming = () => document.body.classList.contains('framing');
+const isSnipping = () => document.body.classList.contains('snipping');
 
-document.getElementById('snipBtn').onclick = () => {
-  if (document.body.classList.contains('snipping')) stopSnip();
-  else startSnip();
-};
-window.addEventListener('keydown', e => { if (e.key === 'Escape') stopSnip(); });
+function stopModes() {
+  document.body.classList.remove('snipping', 'framing');
+  snip = null;
+  snipRect.style.display = 'none';
+}
+function startSnip() {
+  stopModes();
+  document.body.classList.add('snipping');
+  snipHint.textContent = HINTS.snip;
+}
+function startFrame() {
+  stopModes();
+  document.body.classList.add('framing');
+  snipHint.textContent = HINTS.frame;
+  frame100.style.left = '-200px'; // до первого движения курсора кадр за экраном
+}
+
+document.getElementById('snipBtn').onclick = () => isSnipping() ? stopModes() : startSnip();
+document.getElementById('frameBtn').onclick = () => isFraming() ? stopModes() : startFrame();
+window.addEventListener('keydown', e => { if (e.key === 'Escape') stopModes(); });
 snipOverlay.addEventListener('contextmenu', e => e.preventDefault());
 
 snipOverlay.addEventListener('pointerdown', e => {
   if (!e.isPrimary) return;
+  try { snipOverlay.setPointerCapture(e.pointerId); } catch (err) {} // синтетические события не захватываются
+  if (isFraming()) { moveFrame(e.clientX, e.clientY); return; } // палец на телефоне: сразу ставим кадр
   snip = { x0: e.clientX, y0: e.clientY };
   snipRect.style.display = 'block';
-  try { snipOverlay.setPointerCapture(e.pointerId); } catch (err) {} // синтетические события не захватываются
 });
+
+function moveFrame(px, py) {
+  // квадрат центрируется на курсоре и не выходит за края карты
+  const W = snipOverlay.clientWidth, H = snipOverlay.clientHeight;
+  const x = Math.max(50, Math.min(W - 50, px));
+  const y = Math.max(50, Math.min(H - 50, py));
+  frame100.style.left = (x - 50) + 'px';
+  frame100.style.top = (y - 50) + 'px';
+  return { x: x - 50, y: y - 50 };
+}
+
 snipOverlay.addEventListener('pointermove', e => {
+  if (isFraming()) { moveFrame(e.clientX, e.clientY); return; }
   if (!snip) return;
   const x = Math.min(snip.x0, e.clientX), y = Math.min(snip.y0, e.clientY);
   const w = Math.abs(e.clientX - snip.x0), h = Math.abs(e.clientY - snip.y0);
   Object.assign(snipRect.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
   snip.x = x; snip.y = y; snip.w = w; snip.h = h;
 });
+
 snipOverlay.addEventListener('pointerup', async e => {
-  if (!snip || snip.w === undefined) { stopSnip(); return; } // клик без выделения
+  if (isFraming()) { // квадрат = ровно то, что видно внутри рамки на экране
+    const { x, y } = moveFrame(e.clientX, e.clientY);
+    const status = document.getElementById('status');
+    try {
+      const dpr = window.devicePixelRatio || 1;
+      const src = map.getCanvas();
+      const s = Math.round(100 * dpr);
+      const out = document.createElement('canvas');
+      out.width = 100; out.height = 100;
+      const ctx = out.getContext('2d');
+      blitProcessed(ctx, src, Math.round(x * dpr), Math.round(y * dpr), s, s, 100, 100);
+      download(out, stampName('кадр_100x100_'));
+      status.textContent = 'Кадр сохранён: 100×100 px';
+    } catch (err) {
+      status.textContent = 'Ошибка: ' + err.message;
+    }
+    return;
+  }
+  if (!snip || snip.w === undefined) { stopModes(); return; } // клик без выделения
   const { x, y, w, h } = snip;
-  stopSnip();
+  stopModes();
   if (w < 10 || h < 10) return; // слишком мелкое выделение — считаем отменой
 
   const status = document.getElementById('status');
