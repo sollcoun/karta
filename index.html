@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Ситуативка — ч/б карта для схем и геодезии</title>
 <!-- CSP: странице разрешено грузить код только с unpkg, данные — только с openfreemap и nominatim. Всё остальное блокируется -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; style-src https://unpkg.com 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org https://server.arcgisonline.com; connect-src https://tiles.openfreemap.org https://nominatim.openstreetmap.org https://server.arcgisonline.com; worker-src blob:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; style-src https://unpkg.com 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src https://tiles.openfreemap.org https://nominatim.openstreetmap.org; worker-src blob:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
@@ -221,14 +221,6 @@
 
   <div class="sec">Отображение</div>
   <div class="row">
-    <label class="slider-label"><span>Базовая карта</span></label>
-    <div class="segmented" id="basemapSeg">
-      <button data-v="scheme" class="on">Схема</button>
-      <button data-v="sat">Спутник</button>
-      <button data-v="hybrid">Гибрид</button>
-    </div>
-  </div>
-  <div class="row">
     <label class="slider-label"><span>Тема</span></label>
     <div class="segmented" id="themeSeg">
       <button data-v="light" class="on">Светлая</button>
@@ -308,6 +300,11 @@ themeSeg.addEventListener('click', e => {
   applyTheme(b.dataset.v);
   saveSettings();
 });
+// применяем сохранённую тему сразу, до загрузки карты — без вспышки светлой
+try {
+  const t0 = JSON.parse(localStorage.getItem('kartaChB') || '{}').theme;
+  if (t0) applyTheme(t0);
+} catch (e) {}
 mapEl.style.filter = 'grayscale(1)'; // обесцвечивание на весь контейнер карты
 
 // рекурсивно затемняет каждый цвет внутри значения paint-свойства (строки, выражения)
@@ -349,72 +346,6 @@ document.getElementById('contrast').addEventListener('input', e => {
   saveSettings();
 });
 
-// --- базовая карта: схема / спутник / гибрид ---
-// спутник — снимки Esri World Imagery поверх стиля; гибрид — снимки + подписи
-const basemapSeg = document.getElementById('basemapSeg');
-let satLayerAdded = false;
-function ensureSatellite() {
-  if (!map.getSource('esri-sat')) {
-    map.addSource('esri-sat', {
-      type: 'raster',
-      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
-      tileSize: 256, maxzoom: 19,
-      attribution: 'Esri, Maxar, Earthstar Geographics'
-    });
-  }
-  if (!satLayerAdded) {
-    map.addLayer({ id: 'esri-sat-layer', type: 'raster', source: 'esri-sat', paint: { 'raster-opacity': 1 } },
-      map.getStyle().layers[0].id); // ниже всех — подписи стиля остаются поверх
-    satLayerAdded = true;
-  }
-}
-function applyBasemap(mode) {
-  basemapSeg.dataset.value = mode;
-  basemapSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === mode));
-  if (!map.isStyleLoaded()) return; // применится ещё раз в map.on('load')
-  const labelsOn = document.getElementById('labelsOn').checked;
-  const showRaster = mode !== 'scheme';
-  if (showRaster) ensureSatellite();
-  if (satLayerAdded) map.setLayoutProperty('esri-sat-layer', 'visibility', showRaster ? 'visible' : 'none');
-  for (const l of map.getStyle().layers) {
-    if (l.id === 'esri-sat-layer') continue;
-    if (l.type === 'symbol') {
-      const vis = mode === 'sat' ? 'none' : (labelsOn ? 'visible' : 'none');
-      map.setLayoutProperty(l.id, 'visibility', vis);
-    } else {
-      map.setLayoutProperty(l.id, 'visibility', mode === 'scheme' ? 'visible' : 'none');
-    }
-  }
-  // в схеме — чёрные подписи с белым ореолом, на снимках — белые с чёрным;
-  // щиты дорог всегда чёрные — на белой плашке щита белый текст невидим
-  const tc = mode === 'scheme' ? '#000000' : '#ffffff';
-  const hc = mode === 'scheme' ? '#ffffff' : '#000000';
-  for (const { id, field } of labelLayers) {
-    const fs = typeof field === 'string' ? field : JSON.stringify(field || '');
-    const isShield = /shield/i.test(id) || !/name/.test(fs);
-    try {
-      map.setPaintProperty(id, 'text-color', isShield ? '#000000' : tc);
-      map.setPaintProperty(id, 'text-halo-color', isShield ? '#ffffff' : hc);
-    } catch (e) {}
-  }
-}
-basemapSeg.addEventListener('click', e => {
-  const b = e.target.closest('button');
-  if (!b) return;
-  applyBasemap(b.dataset.v);
-  saveSettings();
-});
-
-// применяем сохранённые тему и базовую карту сразу, до загрузки карты — без вспышки светлой
-try {
-  const s0 = JSON.parse(localStorage.getItem('kartaChB') || '{}');
-  if (s0.theme) applyTheme(s0.theme);
-  if (s0.basemap) {
-    basemapSeg.dataset.value = s0.basemap;
-    basemapSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === s0.basemap));
-  }
-} catch (e) {}
-
 let labelLayers = []; // {id, expr}
 let lineLayers = [];  // {id, expr}
 map.on('load', () => {
@@ -444,7 +375,8 @@ map.on('load', () => {
   applyInk(+document.getElementById('contrast').value);
   applyLabelScale(+document.getElementById('labelSize').value);
   applyLineScale(+document.getElementById('lineSize').value);
-  applyBasemap(basemapSeg.dataset.value || 'scheme'); // видимость слоёв и цвет подписей по режиму
+  const vis = document.getElementById('labelsOn').checked ? 'visible' : 'none';
+  for (const { id } of labelLayers) map.setLayoutProperty(id, 'visibility', vis);
 });
 
 // --- запоминание настроек в браузере ---
@@ -461,11 +393,7 @@ qualitySeg.addEventListener('click', e => {
   saveSettings();
 });
 function saveSettings() {
-  const o = {
-    quality: qualitySeg.dataset.value,
-    theme: themeSeg.dataset.value || 'light',
-    basemap: basemapSeg.dataset.value || 'scheme'
-  };
+  const o = { quality: qualitySeg.dataset.value, theme: themeSeg.dataset.value || 'light' };
   for (const id of PERSIST) {
     const el = document.getElementById(id);
     o[id] = el.type === 'checkbox' ? el.checked : el.value;
@@ -483,7 +411,6 @@ function restoreSettings() {
     }
     if (o.quality) setQuality(o.quality);
     if (o.theme) applyTheme(o.theme);
-    if (o.basemap) applyBasemap(o.basemap);
     document.getElementById('labelVal').textContent = (+document.getElementById('labelSize').value).toFixed(1) + '×';
     document.getElementById('lineVal').textContent = (+document.getElementById('lineSize').value).toFixed(1) + '×';
   } catch (e) { /* пусто — настройки по умолчанию */ }
@@ -552,9 +479,10 @@ document.getElementById('lineSize').addEventListener('input', e => {
   document.getElementById('lineVal').textContent = f.toFixed(1) + '×';
   clearTimeout(t2); t2 = setTimeout(() => { applyLineScale(f); saveSettings(); }, 150);
 });
-document.getElementById('labelsOn').addEventListener('change', () => {
+document.getElementById('labelsOn').addEventListener('change', e => {
+  const v = e.target.checked ? 'visible' : 'none';
+  for (const { id } of labelLayers) map.setLayoutProperty(id, 'visibility', v);
   saveSettings();
-  applyBasemap(basemapSeg.dataset.value || 'scheme');
 });
 
 // --- поиск (Nominatim / OpenStreetMap) ---
