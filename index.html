@@ -385,11 +385,17 @@ function applyBasemap(mode) {
       map.setLayoutProperty(l.id, 'visibility', mode === 'scheme' ? 'visible' : 'none');
     }
   }
-  // в схеме — чёрные подписи с белым ореолом, на снимках — белые с чёрным
+  // в схеме — чёрные подписи с белым ореолом, на снимках — белые с чёрным;
+  // щиты дорог всегда чёрные — на белой плашке щита белый текст невидим
   const tc = mode === 'scheme' ? '#000000' : '#ffffff';
   const hc = mode === 'scheme' ? '#ffffff' : '#000000';
-  for (const { id } of labelLayers) {
-    try { map.setPaintProperty(id, 'text-color', tc); map.setPaintProperty(id, 'text-halo-color', hc); } catch (e) {}
+  for (const { id, field } of labelLayers) {
+    const fs = typeof field === 'string' ? field : JSON.stringify(field || '');
+    const isShield = /shield/i.test(id) || !/name/.test(fs);
+    try {
+      map.setPaintProperty(id, 'text-color', isShield ? '#000000' : tc);
+      map.setPaintProperty(id, 'text-halo-color', isShield ? '#ffffff' : hc);
+    } catch (e) {}
   }
 }
 basemapSeg.addEventListener('click', e => {
