@@ -279,6 +279,7 @@ const map = new maplibregl.Map({
   center: [27.5615, 53.9022],
   zoom: 11,
   preserveDrawingBuffer: true,
+  maxCanvasSize: [8192, 8192], // без этого 3× и 4× скриншоты молча обрезаются до 4096 px
   hash: true // позиция карты в адресной строке — ссылкой можно делиться офис↔дом
 });
 const isMobile = window.matchMedia('(max-width: 640px)').matches;
