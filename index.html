@@ -248,7 +248,7 @@
   <div class="sec">Скриншот</div>
   <div class="row">
     <label>Разрешение</label>
-    <div class="segmented" id="qualitySeg">
+    <div class="segmented" id="qualitySeg" data-value="2">
       <button type="button" data-v="1">1×</button>
       <button type="button" data-v="2" class="on">2×</button>
       <button type="button" data-v="3">3×</button>
@@ -590,7 +590,7 @@ function download(canvas, name) {
 // --- сохранение скриншота в высоком разрешении ---
 document.getElementById('shotBtn').onclick = async () => {
   const status = document.getElementById('status');
-  const k = +qualitySeg.dataset.value;
+  const k = +qualitySeg.dataset.value || 2;
   try {
     status.textContent = 'Готовим изображение…';
     const src = await renderAtQuality(k);
@@ -641,7 +641,7 @@ snipOverlay.addEventListener('pointerup', async e => {
   if (w < 10 || h < 10) return; // слишком мелкое выделение — считаем отменой
 
   const status = document.getElementById('status');
-  const k = +qualitySeg.dataset.value;
+  const k = +qualitySeg.dataset.value || 2;
   try {
     status.textContent = 'Готовим изображение…';
     const src = await renderAtQuality(k);
