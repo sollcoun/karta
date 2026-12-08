@@ -1,6 +1,8 @@
 *
 !index.html
+!карта-чб.html
 !.gitignore
 !README.md
 !docs/
 !docs/*.png
+!karta-export.lsp

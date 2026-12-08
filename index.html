@@ -5,7 +5,7 @@
 <title>Ситуативка — ч/б карта для схем и геодезии</title>
 <!-- CSP: странице разрешено грузить код только с unpkg, данные — только с openfreemap и nominatim. Всё остальное блокируется -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://unpkg.com; style-src https://unpkg.com 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src https://tiles.openfreemap.org https://nominatim.openstreetmap.org; worker-src blob:; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" integrity="sha384-MinO0mNliZ3vwppuPOUnGa+iq619pfMhLVUXfC4LHwSCvF9H+6P/KO4Q7qBOYV5V" crossorigin="anonymous">
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
@@ -33,8 +33,11 @@
     --seg-on: #5a5a5e;
   }
   html, body { margin: 0; padding: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
-  #map { position: absolute; inset: 0; background: #fafaf8; } /* ч/б и тема применяются из JS */
+  #map { position: absolute; inset: 0; background: #fafaf8; } /* ч/б и тема — фильтром на канвас ниже */
   body.dark #map { background: #0a0a0b; }
+  /* фильтр только на полотно карты: контролы, линейка и атрибуция остаются читаемыми */
+  #map .maplibregl-canvas { filter: grayscale(1); }
+  body.dark #map .maplibregl-canvas { filter: grayscale(1) invert(1); }
 
   /* --- панель: frosted glass --- */
   #panel {
@@ -135,7 +138,10 @@
   .segmented button:hover { background: transparent; }
   .segmented button.on { background: var(--seg-on); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12); font-weight: 600; }
 
-  #status { font-size: 12px; color: #34c759; margin-top: 8px; min-height: 16px; font-weight: 500; }
+  #status { font-size: 12px; color: var(--text-secondary); margin-top: 8px; min-height: 16px; font-weight: 500; }
+  #status.ok { color: #34c759; }
+  #status.err { color: #ff3b30; }
+  button:disabled { opacity: .5; cursor: default; }
 
   /* миниатюра последнего скриншота: 100×100, автокадр из центра */
   #shotPreview {
@@ -182,6 +188,9 @@
     border-color: rgba(255,255,255,.35) !important;
     background: rgba(28,28,30,.8);
   }
+  body.dark .maplibregl-ctrl-attrib { background: rgba(28,28,30,.8) !important; color: var(--text-secondary) !important; }
+  body.dark .maplibregl-ctrl-attrib a { color: var(--text-secondary) !important; }
+  body.dark .maplibregl-ctrl-attrib-button { filter: invert(1); }
 
   /* --- мобильные устройства: панель-шторка снизу --- */
   @media (max-width: 640px) {
@@ -210,13 +219,77 @@
     .maplibregl-ctrl-group button { width: 34px; height: 34px; }
     .maplibregl-ctrl-scale { font-size: 11px; }
   }
+
+  /* --- чертёж из AutoCAD, свои подписи, диалоги --- */
+  textarea {
+    width: 100%; box-sizing: border-box; padding: 10px 12px;
+    font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: var(--text); background: var(--bg-field); border: none; border-radius: 10px;
+    outline: none; resize: vertical; min-height: 170px;
+  }
+  textarea:focus { box-shadow: 0 0 0 3.5px rgba(0, 122, 255, 0.22); }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row button { flex: 1; }
+  .hint { font-size: 11.5px; line-height: 1.4; color: var(--text-tertiary); margin-top: 6px; }
+  .hint.err { color: #ff3b30; }
+  #cadLayers { margin-top: 4px; }
+  #cadLayers .layer { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 3px 0; }
+  #cadLayers .layer input { accent-color: var(--accent); width: 15px; height: 15px; margin: 0; }
+  #cadLayers .layer .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #cadLayers .layer .count { color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+  details.layers { margin-top: 8px; }
+  details.layers summary { cursor: pointer; font-size: 12px; color: var(--text-secondary); }
+  #labelList .lab {
+    display: flex; align-items: center; gap: 6px; font-size: 12px;
+    padding: 5px 8px; background: var(--bg-field); border-radius: 8px; margin-top: 4px;
+  }
+  #labelList .lab .txt { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  #labelList .lab button { width: auto; padding: 1px 7px; font-size: 12px; background: transparent; }
+  #labelList .lab button:hover { background: var(--hover); }
+  .modal { position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.28); display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .modal[hidden] { display: none; }
+  .modal-card {
+    width: min(520px, 100%); max-height: calc(100vh - 32px); overflow: auto;
+    background: var(--panel-bg); -webkit-backdrop-filter: blur(24px) saturate(1.6); backdrop-filter: blur(24px) saturate(1.6);
+    border: .5px solid var(--border); border-radius: 18px; padding: 18px;
+    box-shadow: 0 20px 60px rgba(0,0,0,.3); box-sizing: border-box;
+  }
+  .modal-card h2 { margin: 0 0 8px; font-size: 17px; }
+  .modal-card p { margin: 0 0 12px; font-size: 12.5px; line-height: 1.45; color: var(--text-secondary); }
+  .modal-card .row { margin-bottom: 12px; }
+  .modal-actions { display: flex; gap: 8px; margin-top: 14px; }
+  .modal-actions button { flex: 1; }
+  .modal-actions .primary { background: var(--accent); color: #fff; }
+  .modal-actions .primary:hover { background: var(--accent-hover); }
+  #calibList .pair { display: flex; align-items: center; gap: 8px; font-size: 12px; padding: 6px 8px; background: var(--bg-field); border-radius: 8px; margin-bottom: 4px; }
+  #calibList .pair .txt { flex: 1; }
+  #calibList .pair button { width: auto; padding: 1px 7px; font-size: 12px; background: transparent; }
+  #calibList .pair button:hover { background: var(--hover); }
+  #modeHint {
+    position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 35;
+    background: var(--panel-bg); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
+    padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 500; color: var(--text);
+    border: .5px solid var(--border); box-shadow: 0 4px 16px rgba(0,0,0,.12);
+    pointer-events: none; white-space: nowrap; display: none;
+  }
+  body.labeling #modeHint, body.calib-picking #modeHint { display: block; }
+  body.labeling #map, body.calib-picking #map { cursor: crosshair; }
+  .map-label {
+    font-weight: 600; color: #000; cursor: grab; user-select: none; white-space: nowrap;
+    text-shadow: -1px -1px 0 #fff, 1px -1px 0 #fff, -1px 1px 0 #fff, 1px 1px 0 #fff, 0 0 3px #fff;
+  }
+  body.dark .map-label {
+    color: #fff;
+    text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
+  }
+  .map-label:active { cursor: grabbing; }
 </style>
 </head>
 <body>
 <div id="map"></div>
 
 <div id="snipOverlay">
-  <div id="snipHint">Выделите область мышью — сохранится только она. Esc — отмена</div>
+  <div id="snipHint">Выделите область — сохранится только она. Esc или та же кнопка — отмена</div>
   <div id="snipRect"></div>
   <div id="frame100"></div>
 </div>
@@ -276,6 +349,51 @@
   <div class="sec">Города РБ</div>
   <div id="cities"></div>
 
+  <div class="sec">Чертёж из AutoCAD</div>
+  <div class="row">
+    <div class="btn-row">
+      <button id="pasteCadBtn">📋 Вставить</button>
+      <button id="fileCadBtn">📂 Файл</button>
+    </div>
+    <input type="file" id="cadFile" accept=".dxf,.csv,.txt" hidden>
+    <div id="cadStatus" class="hint">Полилинии, линии, дуги и круги. Координаты можно вставить из буфера.</div>
+    <label class="slider-label" style="margin-top:10px"><span>Толщина линий</span><span id="cadWidthVal" class="val">1.5 px</span></label>
+    <div class="inline"><input type="range" id="cadWidth" min="0.5" max="10" step="0.5" value="1.5"></div>
+    <label class="slider-label" style="margin-top:10px"><span>Подгонка масштаба</span><span id="cadScaleVal" class="val">100%</span></label>
+    <div class="inline"><input type="range" id="cadScale" min="0.5" max="2" step="0.01" value="1"></div>
+    <div class="btn-row" style="margin-top:8px">
+      <button id="calibBtn">🎯 Привязка</button>
+      <button id="cadFitBtn">Показать</button>
+      <button id="cadClearBtn">Очистить</button>
+    </div>
+    <details class="layers" id="cadLayersBox" style="display:none">
+      <summary>Слои чертежа</summary>
+      <div id="cadLayers"></div>
+    </details>
+  </div>
+
+  <div class="sec">Свои подписи</div>
+  <div class="row">
+    <div class="btn-row">
+      <button id="addLabelBtn">＋ Подпись</button>
+      <button id="clearLabelsBtn">Убрать все</button>
+    </div>
+    <input type="text" id="labelText" placeholder="Текст (или кликните улицу на карте)" style="margin-top:8px">
+    <label class="slider-label" style="margin-top:10px"><span>Размер подписей</span><span id="labelFontVal" class="val">16 px</span></label>
+    <div class="inline"><input type="range" id="labelFont" min="10" max="48" step="1" value="16"></div>
+    <div id="labelList"></div>
+  </div>
+
+  <div class="sec">Проект</div>
+  <div class="row">
+    <div class="btn-row">
+      <button id="saveProjBtn">💾 Сохранить</button>
+      <button id="loadProjBtn">📂 Открыть</button>
+    </div>
+    <input type="file" id="projFile" accept=".json,application/json" hidden>
+    <div class="hint">Проект сохраняется в браузере. JSON можно перенести на другой компьютер.</div>
+  </div>
+
   <div class="sec">Скриншот</div>
   <div class="row">
     <label>Разрешение</label>
@@ -297,9 +415,51 @@
     <label class="slider-label"><span>Размер кадра</span><span id="frameVal" class="val">100 px</span></label>
     <div class="inline"><input type="range" id="frameSize" min="20" max="800" step="10" value="100"></div>
   </div>
-  <div id="status"></div>
+  <div id="status" role="status" aria-live="polite"></div>
   <img id="shotPreview" title="Последний скриншот (100×100) — клик откроет полный">
 </aside>
+
+<div id="modeHint"></div>
+
+<div class="modal" id="pasteDialog" hidden>
+  <div class="modal-card">
+    <h2>Вставить чертёж</h2>
+    <p>Скопируйте данные в AutoCAD (команда <b>KARTA</b>) и вставьте сюда: <b>Ctrl+V</b>. Также подойдёт CSV, DXF или просто пары координат <code>X,Y</code>.</p>
+    <textarea id="pasteArea" placeholder="PL;Слой;0;X1;Y1;X2;Y2;...&#10;PL;Дороги;1;..."></textarea>
+    <div class="chk"><input type="checkbox" id="pasteGeo"><label for="pasteGeo">Координаты уже широта/долгота (WGS84) — привязка не нужна</label></div>
+    <div class="chk"><input type="checkbox" id="pasteAppend"><label for="pasteAppend">Добавить к уже импортированному</label></div>
+    <div class="btn-row" style="margin-top:6px">
+      <button id="pasteLisp">⬇ Скачать LISP для AutoCAD</button>
+    </div>
+    <div class="modal-actions">
+      <button id="pasteImport" class="primary">Импортировать</button>
+      <button id="pasteCancel">Отмена</button>
+    </div>
+    <div id="pasteStatus" class="hint"></div>
+  </div>
+</div>
+
+<div class="modal" id="calibDialog" hidden>
+  <div class="modal-card">
+    <h2>Привязка чертежа</h2>
+    <p>Нужны минимум 2 точки, у которых известны координаты и в чертеже, и на карте. По ним программа посчитает масштаб, поворот и смещение.</p>
+    <div id="calibList"></div>
+    <div class="row" style="margin-top:10px">
+      <div class="btn-row">
+        <input type="text" id="calibX" placeholder="X в чертеже" inputmode="decimal">
+        <input type="text" id="calibY" placeholder="Y в чертеже" inputmode="decimal">
+      </div>
+      <div class="btn-row" style="margin-top:8px">
+        <button id="calibPick">🎯 Указать на карте</button>
+      </div>
+    </div>
+    <div id="calibInfo" class="hint"></div>
+    <div class="modal-actions">
+      <button id="calibClose" class="primary">Готово</button>
+      <button id="calibClear">Очистить точки</button>
+    </div>
+  </div>
+</div>
 
 <script>
 const map = new maplibregl.Map({
@@ -322,15 +482,27 @@ map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 150 }), '
 
 // --- базовые значения свойств стиля для пересчёта от оригинала ---
 // --- ч/б: ползунок затемняет сами линии (фон остаётся белым), 1.0 = как есть ---
-const mapEl = document.getElementById('map');
+const statusEl = document.getElementById('status');
+function setStatus(msg, kind) {
+  statusEl.textContent = msg;
+  statusEl.classList.toggle('ok', kind === 'ok');
+  statusEl.classList.toggle('err', kind === 'err');
+}
+let captureBusy = false;
+function setCaptureBusy(on) {
+  captureBusy = on;
+  for (const id of ['shotBtn', 'snipBtn', 'frameBtn']) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = on;
+  }
+}
 
-// --- тема: светлая / тёмная (тёмная — инверсия ч/б полотна) ---
+// --- тема: светлая / тёмная (тёмная — инверсия ч/б полотна; фильтр задан в CSS на канвас) ---
 const themeSeg = document.getElementById('themeSeg');
 function applyTheme(t) {
   document.body.classList.toggle('dark', t === 'dark');
   themeSeg.dataset.value = t;
   themeSeg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === t));
-  mapEl.style.filter = t === 'dark' ? 'grayscale(1) invert(1)' : 'grayscale(1)';
 }
 themeSeg.addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -349,7 +521,6 @@ try {
     seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === s0[key]));
   }
 } catch (e) {}
-mapEl.style.filter = 'grayscale(1)'; // обесцвечивание на весь контейнер карты
 
 // рекурсивно затемняет каждый цвет внутри значения paint-свойства (строки, выражения)
 function darkenValue(v, f) {
@@ -590,11 +761,16 @@ async function doSearch() {
   const q = document.getElementById('search').value.trim();
   const box = document.getElementById('results');
   if (!q) return;
-  // координаты вида "54.19, 37.62"
-  const m = q.match(/^\s*(-?\d{1,2}(?:[.,]\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*$/);
+  // координаты вида "54.19, 37.62"; если первое число явно долгота (>90) — меняем местами
+  const m = q.match(/^\s*(-?\d{1,3}(?:[.,]\d+)?)\s*[,\s]\s*(-?\d{1,3}(?:[.,]\d+)?)\s*$/);
   if (m) {
-    const lat = parseFloat(m[1].replace(',', '.')), lon = parseFloat(m[2].replace(',', '.'));
-    map.flyTo({ center: [lon, lat], zoom: 16 });
+    let a = parseFloat(m[1].replace(',', '.')), b = parseFloat(m[2].replace(',', '.'));
+    if (Math.abs(a) > 90 && Math.abs(b) <= 90) [a, b] = [b, a]; // похоже на «долгота, широта»
+    if (!Number.isFinite(a) || !Number.isFinite(b) || Math.abs(a) > 90 || Math.abs(b) > 180) {
+      box.textContent = 'Координаты вне диапазона: широта от −90 до 90, долгота от −180 до 180';
+      return;
+    }
+    map.flyTo({ center: [b, a], zoom: 16 });
     box.innerHTML = '';
     return;
   }
@@ -609,7 +785,13 @@ async function doSearch() {
       d.textContent = it.display_name;
       d.title = it.display_name;
       d.onclick = () => {
-        map.flyTo({ center: [+it.lon, +it.lat], zoom: it.type === 'administrative' ? 12 : 16 });
+        const bb = (it.boundingbox || []).map(Number);
+        if (bb.length === 4 && bb.every(Number.isFinite)) {
+          // показываем весь объект (город, улицу, дом), а не точку на фиксированном зуме
+          map.fitBounds([[bb[2], bb[0]], [bb[3], bb[1]]], { padding: 40, maxZoom: 17, duration: 800 });
+        } else {
+          map.flyTo({ center: [+it.lon, +it.lat], zoom: it.type === 'administrative' ? 12 : 16 });
+        }
         box.innerHTML = '';
       };
       box.appendChild(d);
@@ -621,9 +803,942 @@ async function doSearch() {
 document.getElementById('searchBtn').onclick = doSearch;
 document.getElementById('search').addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
 
-// --- оформление скриншота: только заголовок (если заполнен) ---
-function drawOverlays(ctx, W, H, kk) {
+// ===================== ЧЕРТЁЖ ИЗ AUTOCAD =====================
+const PROJECT_KEY = 'kartaChB_project';
+let cadLines = [];          // {layer, closed, pts:[[x,y],...]}
+let cadGeographic = false;  // true — pts уже lon/lat (WGS84)
+let cadCalib = [];          // {x,y,lon,lat}
+let cadWidth = 1.5;
+let cadScale = 1;
+let cadHidden = new Set();
+let cadSourceAdded = false;
+let cadPendingCalib = null; // {x,y} — ждём клик по карте
+let saveTimer = null;
+
+function setCadStatus(msg, err) {
+  const el = document.getElementById('cadStatus');
+  el.textContent = msg;
+  el.classList.toggle('err', !!err);
+}
+
+// --- разбор текста: DXF / формат KARTA / обычные координаты ---
+function splitDelimited(line) {
+  if (line.includes(';')) return line.split(';').map(s => s.trim());
+  if (line.includes('\t')) return line.split('\t').map(s => s.trim());
+  if (line.includes(',')) return line.split(',').map(s => s.trim());
+  return line.trim().split(/\s+/);
+}
+function num(s) {
+  const v = parseFloat(String(s).replace(',', '.'));
+  return Number.isFinite(v) ? v : null;
+}
+function looksNumeric(s) {
+  return /^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(String(s).replace(',', '.').trim());
+}
+
+function parseKarta(text) {
+  const polys = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('#') || !/^PL[;|,]/i.test(line)) continue;
+    const sep = line.includes(';') ? ';' : line.includes('|') ? '|' : ',';
+    const t = line.split(sep).map(s => s.trim());
+    const layer = t[1] || '';
+    const closed = /^(1|true|yes|да)$/i.test(t[2] || '');
+    const pts = [];
+    for (let i = 3; i + 1 < t.length; i += 2) {
+      const x = num(t[i]), y = num(t[i + 1]);
+      if (x !== null && y !== null) pts.push([x, y]);
+    }
+    if (pts.length > 1) polys.push({ layer, closed, pts });
+  }
+  return polys;
+}
+
+function parseCsvHeader(text) {
+  const lines = text.split(/\r?\n/);
+  const hi = lines.findIndex(l => l.trim() && !l.trim().startsWith('#') && !l.trim().startsWith('//'));
+  if (hi < 0) return null;
+  const hdr = splitDelimited(lines[hi]).map(s => s.toLowerCase());
+  const find = re => hdr.findIndex(h => re.test(h));
+  const xi = find(/^(x|lon|long|longitude|e|east|восток)$/);
+  const yi = find(/^(y|lat|latitude|north|север)$/);
+  if (xi < 0 || yi < 0) return null;
+  const idi = find(/^(id|№|num|poly|polyline|объект|линия)$/);
+  const li = find(/^(layer|слой)$/);
+  const ci = find(/^(closed|замкнут|замкнута)$/);
+  const groups = new Map();
+  for (let i = hi + 1; i < lines.length; i++) {
+    if (!lines[i].trim() || lines[i].trim().startsWith('#')) continue;
+    const t = splitDelimited(lines[i]);
+    const x = num(t[xi]), y = num(t[yi]);
+    if (x === null || y === null) continue;
+    const id = idi >= 0 && t[idi] ? t[idi] : '_';
+    if (!groups.has(id)) groups.set(id, { layer: li >= 0 ? (t[li] || '') : '', closed: ci >= 0 && /^(1|true|yes|да)$/i.test(t[ci] || ''), pts: [] });
+    const g = groups.get(id);
+    g.pts.push([x, y]);
+  }
+  return [...groups.values()].filter(g => g.pts.length > 1);
+}
+
+function parsePlainCoords(text) {
+  const header = parseCsvHeader(text);
+  if (header && header.length) return header;
+  const polys = [];
+  let cur = [], layer = '';
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) {
+      if (cur.length > 1) polys.push({ layer, closed: false, pts: cur });
+      cur = [];
+      continue;
+    }
+    if (line.startsWith('#') || line.startsWith('//')) continue;
+    const t = splitDelimited(line);
+    const nums = [];
+    let lay = '';
+    for (let i = 0; i < t.length; i++) {
+      if (looksNumeric(t[i])) nums.push(num(t[i]));
+      else if (i === 0 && t[i]) lay = t[i];
+    }
+    if (nums.length >= 2) {
+      if (lay && !cur.length) layer = lay;
+      cur.push([nums[0], nums[1]]);
+    }
+  }
+  if (cur.length > 1) polys.push({ layer, closed: false, pts: cur });
+  return polys;
+}
+
+function bulgePoints(verts, closed) {
+  if (!verts.length) return [];
+  const out = [[verts[0].x, verts[0].y]];
+  const segs = closed ? verts.length : verts.length - 1;
+  for (let i = 0; i < segs; i++) {
+    const a = verts[i], b = verts[(i + 1) % verts.length];
+    const bulge = a.b || 0;
+    if (Math.abs(bulge) < 1e-10) { out.push([b.x, b.y]); continue; }
+    const dx = b.x - a.x, dy = b.y - a.y, c = Math.hypot(dx, dy);
+    if (c < 1e-12) { out.push([b.x, b.y]); continue; }
+    const theta = 4 * Math.atan(bulge);
+    const h = c / (2 * Math.tan(theta / 2));
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const nx = -dy / c, ny = dx / c;
+    const cx = mx + nx * h, cy = my + ny * h;
+    const r = Math.hypot(a.x - cx, a.y - cy);
+    const a0 = Math.atan2(a.y - cy, a.x - cx);
+    const steps = Math.max(3, Math.ceil(Math.abs(theta) / (Math.PI / 18)));
+    for (let k = 1; k <= steps; k++) {
+      const ang = a0 + theta * k / steps;
+      out.push([cx + r * Math.cos(ang), cy + r * Math.sin(ang)]);
+    }
+  }
+  return out;
+}
+
+function parseDxf(text) {
+  const raw = text.split(/\r?\n/);
+  const pairs = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const code = parseInt(raw[i].trim(), 10);
+    if (Number.isFinite(code)) pairs.push([code, raw[i + 1]]);
+  }
+  const ents = [];
+  for (let i = 0; i < pairs.length;) {
+    if (pairs[i][0] === 0) {
+      const type = pairs[i][1].trim().toUpperCase();
+      const data = [];
+      i++;
+      while (i < pairs.length && pairs[i][0] !== 0) { data.push(pairs[i]); i++; }
+      ents.push({ type, data });
+    } else i++;
+  }
+  const get = (data, code, def) => {
+    const it = data.find(p => p[0] === code);
+    return it === undefined ? def : String(it[1]).trim();
+  };
+  const flagClosed = data => (parseInt(get(data, 70, '0'), 10) & 1) === 1;
+  const polys = [];
+
+  for (let i = 0; i < ents.length; i++) {
+    const e = ents[i];
+    // геометрия внутри определений блоков не должна попадать на карту в исходных координатах
+    if (e.type === 'BLOCK') {
+      while (i < ents.length && ents[i].type !== 'ENDBLK') i++;
+      continue;
+    }
+    if (e.type === 'LWPOLYLINE') {
+      const verts = [];
+      let cur = null;
+      for (const [code, value] of e.data) {
+        if (code === 10) { cur = { x: parseFloat(value) || 0, y: 0, b: 0 }; verts.push(cur); }
+        else if (code === 20 && cur) cur.y = parseFloat(value) || 0;
+        else if (code === 42 && cur) cur.b = parseFloat(value) || 0;
+      }
+      const pts = bulgePoints(verts, flagClosed(e.data));
+      if (pts.length > 1) polys.push({ layer: get(e.data, 8, ''), closed: flagClosed(e.data), pts });
+    } else if (e.type === 'POLYLINE') {
+      const verts = [];
+      let j = i + 1;
+      while (j < ents.length && ents[j].type === 'VERTEX') {
+        const x = parseFloat(get(ents[j].data, 10, 'NaN'));
+        const y = parseFloat(get(ents[j].data, 20, 'NaN'));
+        if (Number.isFinite(x) && Number.isFinite(y)) verts.push({ x, y, b: parseFloat(get(ents[j].data, 42, '0')) || 0 });
+        j++;
+      }
+      if (j < ents.length && ents[j].type === 'SEQEND') j++;
+      const closed = flagClosed(e.data);
+      const pts = bulgePoints(verts, closed);
+      if (pts.length > 1) polys.push({ layer: get(e.data, 8, ''), closed, pts });
+      i = j - 1;
+    } else if (e.type === 'LINE') {
+      const x1 = parseFloat(get(e.data, 10, 'NaN')), y1 = parseFloat(get(e.data, 20, 'NaN'));
+      const x2 = parseFloat(get(e.data, 11, 'NaN')), y2 = parseFloat(get(e.data, 21, 'NaN'));
+      if ([x1, y1, x2, y2].every(Number.isFinite)) polys.push({ layer: get(e.data, 8, ''), closed: false, pts: [[x1, y1], [x2, y2]] });
+    } else if (e.type === 'ARC' || e.type === 'CIRCLE') {
+      const cx = parseFloat(get(e.data, 10, 'NaN')), cy = parseFloat(get(e.data, 20, 'NaN'));
+      const r = parseFloat(get(e.data, 40, 'NaN'));
+      if (![cx, cy, r].every(Number.isFinite) || r <= 0) continue;
+      let a0 = 0, a1 = Math.PI * 2;
+      if (e.type === 'ARC') {
+        a0 = (parseFloat(get(e.data, 50, '0')) || 0) * Math.PI / 180;
+        a1 = (parseFloat(get(e.data, 51, '360')) || 0) * Math.PI / 180;
+        while (a1 <= a0) a1 += Math.PI * 2;
+      }
+      const steps = Math.max(12, Math.ceil((a1 - a0) / (Math.PI / 24)));
+      const pts = [];
+      for (let k = 0; k <= steps; k++) {
+        const a = a0 + (a1 - a0) * k / steps;
+        pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]);
+      }
+      polys.push({ layer: get(e.data, 8, ''), closed: e.type === 'CIRCLE', pts });
+    } else if (e.type === 'SPLINE') {
+      const pts = [];
+      for (const [code, value] of e.data) {
+        if (code === 10) pts.push([parseFloat(value) || 0, 0]);
+        else if (code === 20 && pts.length) pts[pts.length - 1][1] = parseFloat(value) || 0;
+      }
+      if (pts.length > 1) polys.push({ layer: get(e.data, 8, ''), closed: false, pts });
+    } else if (e.type === 'ELLIPSE') {
+      const cx = parseFloat(get(e.data, 10, 'NaN')), cy = parseFloat(get(e.data, 20, 'NaN'));
+      const mx = parseFloat(get(e.data, 11, 'NaN')), my = parseFloat(get(e.data, 21, 'NaN'));
+      const ratio = parseFloat(get(e.data, 40, '1')) || 1;
+      if (![cx, cy, mx, my].every(Number.isFinite)) continue;
+      let t0 = parseFloat(get(e.data, 41, '0')) || 0;
+      let t1 = parseFloat(get(e.data, 42, String(Math.PI * 2)));
+      if (!Number.isFinite(t1)) t1 = Math.PI * 2;
+      while (t1 <= t0) t1 += Math.PI * 2;
+      const nx = -my * ratio, ny = mx * ratio;
+      const steps = Math.max(12, Math.ceil((t1 - t0) / (Math.PI / 24)));
+      const pts = [];
+      for (let k = 0; k <= steps; k++) {
+        const t = t0 + (t1 - t0) * k / steps;
+        pts.push([cx + mx * Math.cos(t) + nx * Math.sin(t), cy + my * Math.cos(t) + ny * Math.sin(t)]);
+      }
+      polys.push({ layer: get(e.data, 8, ''), closed: Math.abs(t1 - t0 - Math.PI * 2) < 1e-6, pts });
+    }
+  }
+  return polys;
+}
+
+function parseCadText(text) {
+  if (/(^|\n)\s*0\s*\r?\n\s*(SECTION|LWPOLYLINE|POLYLINE)/i.test(text) && /(LWPOLYLINE|POLYLINE|VERTEX|LINE|ARC|CIRCLE)/i.test(text)) {
+    const p = parseDxf(text);
+    if (p.length) return p;
+  }
+  if (/^#KARTA/mi.test(text) || /^PL[;|,]/mi.test(text)) {
+    const p = parseKarta(text);
+    if (p.length) return p;
+  }
+  return parsePlainCoords(text);
+}
+
+// --- привязка чертежа к карте (подобие: масштаб + поворот + сдвиг) ---
+function similarity() {
+  if (cadCalib.length < 2) return null;
+  let lon0 = 0, lat0 = 0;
+  for (const c of cadCalib) { lon0 += +c.lon; lat0 += +c.lat; }
+  lon0 /= cadCalib.length; lat0 /= cadCalib.length;
+  const mLon = 111320 * Math.cos(lat0 * Math.PI / 180);
+  const mLat = 110540;
+  const P = cadCalib.map(c => [+c.x, +c.y]);
+  const Q = cadCalib.map(c => [(+c.lon - lon0) * mLon, (+c.lat - lat0) * mLat]);
+  let px = 0, py = 0, qx = 0, qy = 0;
+  for (let i = 0; i < P.length; i++) { px += P[i][0]; py += P[i][1]; qx += Q[i][0]; qy += Q[i][1]; }
+  px /= P.length; py /= P.length; qx /= Q.length; qy /= Q.length;
+  let ar = 0, ai = 0, D = 0;
+  for (let i = 0; i < P.length; i++) {
+    const dx = P[i][0] - px, dy = P[i][1] - py;
+    const ex = Q[i][0] - qx, ey = Q[i][1] - qy;
+    ar += ex * dx + ey * dy;
+    ai += ey * dx - ex * dy;
+    D += dx * dx + dy * dy;
+  }
+  if (D < 1e-12) return null;
+  ar /= D; ai /= D;
+  return {
+    ar, ai,
+    br: qx - (ar * px - ai * py),
+    bi: qy - (ai * px + ar * py),
+    lon0, lat0, mLon, mLat,
+    scale: Math.hypot(ar, ai),
+    rotation: Math.atan2(ai, ar) * 180 / Math.PI
+  };
+}
+function cadCenter() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of cadLines) for (const p of l.pts) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+  }
+  return [Number.isFinite(x0) ? (x0 + x1) / 2 : 0, Number.isFinite(y0) ? (y0 + y1) / 2 : 0];
+}
+function cadToGeo(x, y, F, center) {
+  if (cadScale !== 1) {
+    x = center[0] + (x - center[0]) * cadScale;
+    y = center[1] + (y - center[1]) * cadScale;
+  }
+  if (cadGeographic || !F) return [x, y];
+  const qx = F.ar * x - F.ai * y + F.br;
+  const qy = F.ai * x + F.ar * y + F.bi;
+  return [F.lon0 + qx / F.mLon, F.lat0 + qy / F.mLat];
+}
+
+function ensureCadLayer() {
+  if (cadSourceAdded || !map.isStyleLoaded()) return;
+  map.addSource('cad-source', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  const firstSymbol = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
+  map.addLayer({
+    id: 'cad-lines',
+    type: 'line',
+    source: 'cad-source',
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#111111', 'line-width': cadWidth, 'line-opacity': 0.95 }
+  }, firstSymbol);
+  cadSourceAdded = true;
+}
+function renderCad() {
+  ensureCadLayer();
+  if (!cadSourceAdded) return;
+  const F = cadGeographic ? null : similarity();
+  const center = cadCenter();
+  const features = [];
+  if (cadGeographic || F) {
+    for (const l of cadLines) {
+      if (cadHidden.has(l.layer || '(без слоя)')) continue;
+      const coords = l.pts.map(p => cadToGeo(p[0], p[1], F, center));
+      if (l.closed && coords.length > 2) coords.push(coords[0]);
+      if (coords.length > 1) {
+        features.push({ type: 'Feature', properties: { layer: l.layer }, geometry: { type: 'LineString', coordinates: coords } });
+      }
+    }
+  }
+  map.getSource('cad-source').setData({ type: 'FeatureCollection', features });
+  map.setPaintProperty('cad-lines', 'line-width', cadWidth);
+}
+function fitCad() {
+  const F = cadGeographic ? null : similarity();
+  if (!cadLines.length) { setCadStatus('Сначала вставьте чертёж.', true); return; }
+  if (!cadGeographic && !F) { setCadStatus('Сначала задайте привязку по 2 точкам.', true); return; }
+  const center = cadCenter();
+  const b = new maplibregl.LngLatBounds();
+  for (const l of cadLines) for (const p of l.pts) b.extend(cadToGeo(p[0], p[1], F, center));
+  if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 18, duration: 700 });
+}
+
+function cadStatusUpdate() {
+  if (!cadLines.length) {
+    setCadStatus('Полилинии, линии, дуги и круги. Координаты можно вставить из буфера.');
+    return;
+  }
+  if (cadGeographic) {
+    setCadStatus('Линий: ' + cadLines.length + ' · координаты WGS84');
+    return;
+  }
+  if (cadCalib.length < 2) {
+    setCadStatus('Линий: ' + cadLines.length + '. Нужна привязка по 2 точкам — нажмите «🎯 Привязка».');
+    return;
+  }
+  const F = similarity();
+  if (!F) { setCadStatus('Точки привязки совпадают — укажите разные точки.', true); return; }
+  setCadStatus('Линий: ' + cadLines.length + ' · масштаб ' + F.scale.toFixed(4) + ' · поворот ' + F.rotation.toFixed(1) + '°');
+}
+
+function renderCadLayerList() {
+  const box = document.getElementById('cadLayers');
+  const wrap = document.getElementById('cadLayersBox');
+  box.innerHTML = '';
+  const counts = new Map();
+  for (const l of cadLines) counts.set(l.layer || '(без слоя)', (counts.get(l.layer || '(без слоя)') || 0) + 1);
+  wrap.style.display = counts.size ? '' : 'none';
+  for (const [layer, n] of counts) {
+    const row = document.createElement('label');
+    row.className = 'layer';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = !cadHidden.has(layer);
+    cb.onchange = () => {
+      if (cb.checked) cadHidden.delete(layer); else cadHidden.add(layer);
+      renderCad();
+      scheduleProjectSave();
+    };
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = layer;
+    const cnt = document.createElement('span');
+    cnt.className = 'count';
+    cnt.textContent = n;
+    row.append(cb, name, cnt);
+    box.appendChild(row);
+  }
+}
+
+// --- диалог вставки координат ---
+const pasteDialog = document.getElementById('pasteDialog');
+const pasteArea = document.getElementById('pasteArea');
+const pasteStatus = document.getElementById('pasteStatus');
+function openPasteDialog() {
+  pasteStatus.textContent = '';
+  pasteDialog.hidden = false;
+  setTimeout(() => pasteArea.focus(), 30);
+}
+function closePasteDialog() { pasteDialog.hidden = true; }
+
+function importCadText(text, geographic, append) {
+  text = String(text || '').replace(/^\uFEFF/, '');
+  const polys = parseCadText(text).filter(l => l.pts && l.pts.length > 1);
+  if (!polys.length) return { ok: false, msg: 'Не удалось распознать координаты. Ожидаются строки PL;слой;0;X;Y;... , DXF или пары X,Y.' };
+  if (geographic) {
+    for (const l of polys) for (const p of l.pts) {
+      if (Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90) {
+        return { ok: false, msg: 'В данных есть координаты вне диапазона WGS84. Снимите галочку «широта/долгота» и задайте привязку.' };
+      }
+    }
+  }
+  if (append && cadLines.length && cadGeographic !== geographic) {
+    return { ok: false, msg: 'Нельзя смешивать локальные и географические координаты. Очистите чертёж или снимите «Добавить».' };
+  }
+  if (!append) { cadLines = []; cadHidden.clear(); }
+  for (const l of polys) cadLines.push({ layer: l.layer || '', closed: !!l.closed, pts: l.pts });
+  cadGeographic = geographic;
+  renderCadLayerList();
+  renderCad();
+  cadStatusUpdate();
+  scheduleProjectSave();
+  if (!geographic && cadCalib.length < 2) setTimeout(openCalib, 120);
+  else if (!append) setTimeout(fitCad, 150);
+  return { ok: true, lines: polys.length };
+}
+
+function readFileText(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => {
+      const buf = r.result;
+      try {
+        resolve(new TextDecoder('utf-8', { fatal: true }).decode(buf));
+      } catch (e) {
+        try { resolve(new TextDecoder('windows-1251').decode(buf)); }
+        catch (e2) { resolve(new TextDecoder('utf-8').decode(buf)); }
+      }
+    };
+    r.onerror = () => reject(r.error);
+    r.readAsArrayBuffer(file);
+  });
+}
+function looksGeographic(polys) {
+  for (const l of polys) for (const p of l.pts) {
+    if (Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90) return false;
+  }
+  return true;
+}
+
+document.getElementById('pasteCadBtn').onclick = openPasteDialog;
+document.getElementById('pasteCancel').onclick = closePasteDialog;
+document.getElementById('pasteImport').onclick = () => {
+  const res = importCadText(pasteArea.value, document.getElementById('pasteGeo').checked, document.getElementById('pasteAppend').checked);
+  if (!res.ok) { pasteStatus.textContent = res.msg; pasteStatus.classList.add('err'); return; }
+  closePasteDialog();
+};
+document.getElementById('fileCadBtn').onclick = () => document.getElementById('cadFile').click();
+document.getElementById('cadFile').onchange = async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const text = await readFileText(file);
+    const polys = parseCadText(text);
+    if (!polys.length) { setCadStatus('В файле не найдено полилиний или координат.', true); return; }
+    let geo = false;
+    if (looksGeographic(polys)) {
+      geo = confirm('Координаты помещаются в диапазон широты/долготы.\n\nOK — это WGS84 (широта, долгота).\nОтмена — локальные координаты, нужна привязка.');
+    }
+    const res = importCadText(text, geo, false);
+    if (!res.ok) setCadStatus(res.msg, true);
+  } catch (err) {
+    setCadStatus('Не удалось прочитать файл: ' + err.message, true);
+  }
+};
+
+// --- привязка чертежа ---
+const calibDialog = document.getElementById('calibDialog');
+const calibList = document.getElementById('calibList');
+const calibInfo = document.getElementById('calibInfo');
+const calibX = document.getElementById('calibX');
+const calibY = document.getElementById('calibY');
+function openCalib() { renderCalibList(); calibDialog.hidden = false; }
+function closeCalib() { calibDialog.hidden = true; stopCalibPick(); }
+function stopCalibPick() {
+  cadPendingCalib = null;
+  document.body.classList.remove('calib-picking');
+}
+function renderCalibList() {
+  calibList.innerHTML = '';
+  cadCalib.forEach((c, i) => {
+    const row = document.createElement('div');
+    row.className = 'pair';
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = (+c.x).toFixed(2) + ', ' + (+c.y).toFixed(2) + ' → ' + (+c.lon).toFixed(6) + ', ' + (+c.lat).toFixed(6);
+    const del = document.createElement('button');
+    del.textContent = '✕';
+    del.title = 'Удалить точку';
+    del.onclick = () => { cadCalib.splice(i, 1); renderCalibList(); renderCad(); cadStatusUpdate(); scheduleProjectSave(); };
+    row.append(txt, del);
+    calibList.appendChild(row);
+  });
+  const F = similarity();
+  if (cadCalib.length < 2) calibInfo.textContent = 'Добавьте минимум 2 точки. Чем дальше они друг от друга, тем точнее.';
+  else if (!F) calibInfo.textContent = 'Точки совпадают — укажите разные точки.';
+  else calibInfo.textContent = 'Масштаб: 1 ед. чертежа = ' + F.scale.toFixed(4) + ' м · поворот ' + F.rotation.toFixed(1) + '°';
+}
+function startCalibPick() {
+  let xs = calibX.value.trim(), ys = calibY.value.trim();
+  if (!ys && /[,;\s]/.test(xs)) {
+    const t = xs.split(/[,;\s]+/).filter(Boolean);
+    xs = t[0]; ys = t[1] || '';
+  }
+  const x = num(xs), y = num(ys);
+  if (x === null || y === null) { calibInfo.textContent = 'Введите X и Y из чертежа (например, 1234.56 и 789.01).'; return; }
+  cadPendingCalib = { x, y };
+  calibDialog.hidden = true;
+  document.body.classList.add('calib-picking');
+  document.getElementById('modeHint').textContent = 'Кликните точку ' + x + ', ' + y + ' на карте. Esc — отмена';
+}
+document.getElementById('calibBtn').onclick = openCalib;
+document.getElementById('calibClose').onclick = closeCalib;
+document.getElementById('calibPick').onclick = startCalibPick;
+document.getElementById('calibClear').onclick = () => {
+  cadCalib = [];
+  renderCalibList(); renderCad(); cadStatusUpdate(); scheduleProjectSave();
+};
+calibX.addEventListener('keydown', e => { if (e.key === 'Enter') calibY.focus(); });
+calibY.addEventListener('keydown', e => { if (e.key === 'Enter') startCalibPick(); });
+
+document.getElementById('cadFitBtn').onclick = fitCad;
+document.getElementById('cadClearBtn').onclick = () => {
+  if (!cadLines.length && !cadCalib.length) return;
+  if (!confirm('Удалить импортированный чертёж и точки привязки?')) return;
+  cadLines = []; cadCalib = []; cadHidden.clear(); cadPendingCalib = null;
+  renderCadLayerList(); renderCad(); cadStatusUpdate(); scheduleProjectSave();
+};
+document.getElementById('cadWidth').addEventListener('input', e => {
+  cadWidth = +e.target.value;
+  document.getElementById('cadWidthVal').textContent = cadWidth.toFixed(1) + ' px';
+  renderCad(); scheduleProjectSave();
+});
+document.getElementById('cadScale').addEventListener('input', e => {
+  cadScale = +e.target.value;
+  document.getElementById('cadScaleVal').textContent = Math.round(cadScale * 100) + '%';
+  renderCad(); scheduleProjectSave();
+});
+
+// ===================== СВОИ ПОДПИСИ =====================
+let labelItems = [];        // {id,text,lon,lat,marker}
+let labelSeq = 0;
+let customLabelSize = 16;
+let labelPlacement = false;
+function markerLabelOf(l) {
+  const el = document.createElement('div');
+  el.className = 'map-label';
+  el.textContent = l.text;
+  el.style.fontSize = customLabelSize + 'px';
+  el.title = 'Перетащите. Двойной клик — изменить, правый клик — удалить';
+  const m = new maplibregl.Marker({ element: el, draggable: true, anchor: 'center' })
+    .setLngLat([l.lon, l.lat]).addTo(map);
+  m.on('dragend', () => {
+    const p = m.getLngLat();
+    l.lon = p.lng; l.lat = p.lat;
+    scheduleProjectSave();
+  });
+  el.addEventListener('dblclick', e => { e.stopPropagation(); editLabel(l); });
+  el.addEventListener('contextmenu', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (confirm('Удалить подпись «' + l.text + '»?')) removeLabel(l);
+  });
+  l.marker = m;
+}
+function editLabel(l) {
+  const t = prompt('Текст подписи', l.text);
+  if (t === null) return;
+  const v = t.trim();
+  if (!v) { removeLabel(l); return; }
+  l.text = v;
+  l.marker.getElement().textContent = v;
+  renderLabelList();
+  scheduleProjectSave();
+}
+function removeLabel(l) {
+  if (l.marker) l.marker.remove();
+  labelItems = labelItems.filter(x => x !== l);
+  renderLabelList();
+  scheduleProjectSave();
+}
+function addCustomLabel(text, lon, lat) {
+  const l = { id: ++labelSeq, text: text, lon: lon, lat: lat };
+  labelItems.push(l);
+  markerLabelOf(l);
+  renderLabelList();
+  scheduleProjectSave();
+  return l;
+}
+function updateLabelStyle() {
+  for (const l of labelItems) if (l.marker) l.marker.getElement().style.fontSize = customLabelSize + 'px';
+  document.getElementById('labelFont').value = customLabelSize;
+  document.getElementById('labelFontVal').textContent = customLabelSize + ' px';
+}
+function renderLabelList() {
+  const box = document.getElementById('labelList');
+  box.innerHTML = '';
+  for (const l of labelItems) {
+    const row = document.createElement('div');
+    row.className = 'lab';
+    const txt = document.createElement('span');
+    txt.className = 'txt';
+    txt.textContent = l.text;
+    txt.title = 'Показать на карте';
+    txt.onclick = () => map.flyTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 16), duration: 500 });
+    const ed = document.createElement('button');
+    ed.textContent = '✎';
+    ed.title = 'Изменить';
+    ed.onclick = () => editLabel(l);
+    const del = document.createElement('button');
+    del.textContent = '✕';
+    del.title = 'Удалить';
+    del.onclick = () => removeLabel(l);
+    row.append(txt, ed, del);
+    box.appendChild(row);
+  }
+}
+function clearLabelMarkers() {
+  for (const l of labelItems) if (l.marker) l.marker.remove();
+  for (const l of labelItems) delete l.marker;
+}
+function startLabelPlacement() {
+  stopModes();
+  labelPlacement = true;
+  document.body.classList.add('labeling');
+  document.getElementById('modeHint').textContent = 'Кликните место на карте. Если попадёте на улицу — возьмём её название. Esc — отмена';
+}
+function stopLabelPlacement() {
+  labelPlacement = false;
+  document.body.classList.remove('labeling');
+}
+document.getElementById('addLabelBtn').onclick = () => {
+  if (labelPlacement) stopLabelPlacement(); else startLabelPlacement();
+};
+document.getElementById('clearLabelsBtn').onclick = () => {
+  if (!labelItems.length) return;
+  if (!confirm('Удалить все свои подписи?')) return;
+  clearLabelMarkers();
+  labelItems = [];
+  renderLabelList();
+  scheduleProjectSave();
+};
+document.getElementById('labelFont').addEventListener('input', e => {
+  customLabelSize = +e.target.value;
+  updateLabelStyle();
+  scheduleProjectSave();
+});
+document.getElementById('labelText').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); startLabelPlacement(); }
+});
+
+map.on('click', e => {
+  if (cadPendingCalib) {
+    cadCalib.push({ x: cadPendingCalib.x, y: cadPendingCalib.y, lon: e.lngLat.lng, lat: e.lngLat.lat });
+    stopCalibPick();
+    calibX.value = ''; calibY.value = '';
+    renderCalibList(); renderCad(); cadStatusUpdate(); scheduleProjectSave();
+    calibDialog.hidden = false;
+    return;
+  }
+  if (!labelPlacement) return;
+  let text = document.getElementById('labelText').value.trim();
+  if (!text) {
+    try {
+      const feats = map.queryRenderedFeatures(e.point);
+      feats.sort((a, b) => (b.sourceLayer === 'transportation_name' ? 1 : 0) - (a.sourceLayer === 'transportation_name' ? 1 : 0));
+      for (const f of feats) {
+        const p = f.properties || {};
+        const n = p['name:ru'] || p.name || p['name:en'];
+        if (typeof n === 'string' && n.trim()) { text = n.trim(); break; }
+      }
+    } catch (err) {}
+  }
+  if (!text) text = (prompt('Текст подписи', '') || '').trim();
+  if (text) addCustomLabel(text, e.lngLat.lng, e.lngLat.lat);
+  document.getElementById('labelText').value = '';
+  stopLabelPlacement();
+});
+
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  if (cadPendingCalib) { stopCalibPick(); calibDialog.hidden = false; return; }
+  if (labelPlacement) stopLabelPlacement();
+  if (!pasteDialog.hidden) closePasteDialog();
+  if (!calibDialog.hidden) closeCalib();
+});
+
+// ===================== ПРОЕКТ =====================
+function buildProject() {
+  const c = map.getCenter();
+  return {
+    version: 1,
+    cad: {
+      geographic: cadGeographic,
+      width: cadWidth,
+      scale: cadScale,
+      hidden: [...cadHidden],
+      lines: cadLines
+    },
+    calib: cadCalib,
+    labels: labelItems.map(l => ({ text: l.text, lon: l.lon, lat: l.lat })),
+    labelSize: customLabelSize,
+    title: document.getElementById('title').value,
+    view: { lon: c.lng, lat: c.lat, zoom: map.getZoom() }
+  };
+}
+function saveProjectLocal() {
+  try { localStorage.setItem(PROJECT_KEY, JSON.stringify(buildProject())); }
+  catch (e) { /* переполнение хранилища — проект можно сохранить в JSON */ }
+}
+function scheduleProjectSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveProjectLocal, 250);
+}
+function syncCadUI() {
+  document.getElementById('cadWidth').value = cadWidth;
+  document.getElementById('cadWidthVal').textContent = cadWidth.toFixed(1) + ' px';
+  document.getElementById('cadScale').value = cadScale;
+  document.getElementById('cadScaleVal').textContent = Math.round(cadScale * 100) + '%';
+  document.getElementById('labelFont').value = customLabelSize;
+  document.getElementById('labelFontVal').textContent = customLabelSize + ' px';
+}
+function applyProject(o, setView) {
+  if (!o || typeof o !== 'object') return false;
+  stopLabelPlacement();
+  stopCalibPick();
+  if (o.cad && Array.isArray(o.cad.lines)) {
+    cadLines = o.cad.lines.filter(l => l && Array.isArray(l.pts) && l.pts.length > 1);
+    cadGeographic = !!o.cad.geographic;
+    cadWidth = +o.cad.width || 1.5;
+    cadScale = +o.cad.scale || 1;
+    cadHidden = new Set(Array.isArray(o.cad.hidden) ? o.cad.hidden : []);
+  }
+  if (Array.isArray(o.calib)) cadCalib = o.calib.filter(c => c && Number.isFinite(+c.x) && Number.isFinite(+c.y) && Number.isFinite(+c.lon) && Number.isFinite(+c.lat));
+  clearLabelMarkers();
+  labelItems = Array.isArray(o.labels) ? o.labels.filter(l => l && typeof l === 'object').map(l => ({ id: ++labelSeq, text: String(l.text || ''), lon: +l.lon, lat: +l.lat })).filter(l => l.text && Number.isFinite(l.lon) && Number.isFinite(l.lat)) : [];
+  if (+o.labelSize) customLabelSize = Math.max(10, Math.min(48, +o.labelSize));
+  if (typeof o.title === 'string') document.getElementById('title').value = o.title;
+  if (setView && o.view && Number.isFinite(+o.view.lon) && Number.isFinite(+o.view.lat)) {
+    map.jumpTo({ center: [+o.view.lon, +o.view.lat], zoom: +o.view.zoom || map.getZoom() });
+  }
+  syncCadUI();
+  renderCadLayerList();
+  renderCad();
+  cadStatusUpdate();
+  for (const l of labelItems) markerLabelOf(l);
+  renderLabelList();
+  return true;
+}
+function restoreProject() {
+  try {
+    const o = JSON.parse(localStorage.getItem(PROJECT_KEY) || 'null');
+    if (o) applyProject(o, true);
+  } catch (e) { /* повреждённый проект — игнорируем */ }
+}
+function projectStamp() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes());
+}
+document.getElementById('saveProjBtn').onclick = () => {
+  const a = document.createElement('a');
+  a.download = 'ситуативка_' + projectStamp() + '.json';
+  a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(buildProject(), null, 1));
+  a.click();
+};
+document.getElementById('loadProjBtn').onclick = () => document.getElementById('projFile').click();
+document.getElementById('projFile').onchange = async e => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const text = await readFileText(file);
+    const o = JSON.parse(text);
+    if (!applyProject(o, true)) throw new Error('неверный формат');
+    saveProjectLocal();
+    setCadStatus('Проект загружен: линий ' + cadLines.length + ', подписей ' + labelItems.length + '.');
+  } catch (err) {
+    setCadStatus('Не удалось открыть проект: ' + err.message, true);
+  }
+};
+
+// --- LISP для AutoCAD: копирует выбранные объекты в буфер обмена ---
+const LISP_TEXT = `;;; karta-export.lsp
+;;; Экспорт выбранных полилиний/линий/дуг в буфер обмена для карты «Ситуативка».
+;;; Команды:
+;;;   KARTA  — выбрать объекты и скопировать данные в буфер обмена
+;;;   KARTAF — выбрать объекты и сохранить CSV-файл
+;;; Формат: #KARTA 1 ; строки PL;слой;замкнута;x;y;x;y;...
+(vl-load-com)
+
+(defun karta:num (v)
+  (vl-string-translate "," "." (rtos (float v) 2 6))
+)
+
+(defun karta:closed-p (ed / f)
+  (setq f (cdr (assoc 70 ed)))
+  (and f (= 1 (logand 1 f)))
+)
+
+(defun karta:curve-points (e / p0 p1 n i pts pt)
+  (setq p0 (vlax-curve-getStartParam e)
+        p1 (vlax-curve-getEndParam e))
+  (if (or (null p0) (null p1) (<= p1 p0))
+    nil
+    (progn
+      (setq n (fix (* 8.0 (- p1 p0))))
+      (if (< n 2) (setq n 2))
+      (if (> n 4000) (setq n 4000))
+      (setq i 0 pts nil)
+      (while (<= i n)
+        (setq pt (vlax-curve-getPointAtParam e (+ p0 (* (- p1 p0) (/ (float i) n)))))
+        (if pt (setq pts (cons (list (car pt) (cadr pt)) pts)))
+        (setq i (1+ i))
+      )
+      (reverse pts)
+    )
+  )
+)
+
+(defun karta:write (ss path / i e ed layer closed pts line fp)
+  (setq fp (open path "w"))
+  (if (null fp)
+    (progn (princ "\\nНе удалось открыть файл.") nil)
+    (progn
+      (write-line "#KARTA 1" fp)
+      (setq i 0)
+      (while (< i (sslength ss))
+        (setq e (ssname ss i)
+              ed (entget e)
+              layer (cdr (assoc 8 ed))
+              closed (if (member (cdr (assoc 0 ed)) '("CIRCLE" "ELLIPSE"))
+                       T
+                       (karta:closed-p ed))
+              pts (karta:curve-points e))
+        (if (and pts (> (length pts) 1))
+          (progn
+            (setq line (strcat "PL;" (if layer layer "") ";" (if closed "1" "0")))
+            (foreach p pts
+              (setq line (strcat line ";" (karta:num (car p)) ";" (karta:num (cadr p))))
+            )
+            (write-line line fp)
+          )
+        )
+        (setq i (1+ i))
+      )
+      (close fp)
+      T
+    )
+  )
+)
+
+(defun karta:clip (path / cmd)
+  (setq cmd (strcat "-NoProfile -WindowStyle Hidden -Command \\"Get-Content -LiteralPath '" path "' -Raw -Encoding Default | Set-Clipboard\\""))
+  (startapp "powershell.exe" cmd)
+)
+
+(defun karta:select ( / ss)
+  (setq ss (ssget '((0 . "LWPOLYLINE,POLYLINE,LINE,ARC,CIRCLE,SPLINE,ELLIPSE"))))
+  (if (null ss) (princ "\\nНичего не выбрано."))
+  ss
+)
+
+(defun c:KARTA ( / ss path)
+  (setq ss (karta:select))
+  (if ss
+    (progn
+      (setq path (strcat (if (getenv "TEMP") (getenv "TEMP") (getvar "TEMPPREFIX")) "\\\\karta_export.csv"))
+      (if (karta:write ss path)
+        (progn
+          (karta:clip path)
+          (princ (strcat "\\nСкопировано в буфер: " (itoa (sslength ss)) " объект(ов). Вставьте в «Ситуативку» (Ctrl+V)."))
+        )
+      )
+    )
+  )
+  (princ)
+)
+
+(defun c:KARTAF ( / ss path)
+  (setq ss (karta:select))
+  (if ss
+    (progn
+      (setq path (getfiled "Сохранить CSV для «Ситуативки»" "karta_export" "csv" 1))
+      (if path
+        (if (karta:write ss path)
+          (princ (strcat "\\nСохранено: " path))
+        )
+      )
+    )
+  )
+  (princ)
+)
+(princ "\\nЗагружено: KARTA — в буфер, KARTAF — в файл. Выберите полилинии/линии/дуги.")
+(princ)
+`;
+document.getElementById('pasteLisp').onclick = () => {
+  const a = document.createElement('a');
+  a.download = 'karta-export.lsp';
+  a.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(LISP_TEXT);
+  a.click();
+};
+
+// --- оформление скриншота: заголовок и свои подписи ---
+function drawCustomLabels(ctx, k, ox, oy) {
+  if (!labelItems.length) return;
+  const dark = document.body.classList.contains('dark');
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 ' + Math.round(customLabelSize * k) + 'px -apple-system, "Segoe UI", Arial, sans-serif';
+  ctx.lineJoin = 'round';
+  for (const l of labelItems) {
+    const p = map.project([l.lon, l.lat]);
+    const x = (p.x - ox) * k, y = (p.y - oy) * k;
+    ctx.strokeStyle = dark ? '#000' : '#fff';
+    ctx.lineWidth = Math.max(2, customLabelSize * k * 0.28);
+    ctx.strokeText(l.text, x, y);
+    ctx.fillStyle = dark ? '#fff' : '#000';
+    ctx.fillText(l.text, x, y);
+  }
+  ctx.restore();
+}
+function drawOverlays(ctx, W, H, kk, crop) {
   const k = kk || W / map.getContainer().clientWidth; // пикселей на «экранный» пиксель
+  const ox = crop ? crop.x : 0, oy = crop ? crop.y : 0;
+  drawCustomLabels(ctx, k, ox, oy);
   const title = document.getElementById('title').value.trim();
   if (!title) return;
   const dark = document.body.classList.contains('dark');
@@ -662,22 +1777,29 @@ function blitProcessed(ctx, src, sx, sy, sw, sh, dw, dh) {
 // рендер в выбранном разрешении и возврат полного канваса карты
 async function renderAtQuality(k) {
   const prev = window.devicePixelRatio;
+  let overridden = false;
   try {
-    Object.defineProperty(window, 'devicePixelRatio', { value: k, configurable: true });
+    try {
+      Object.defineProperty(window, 'devicePixelRatio', { value: k, configurable: true });
+      overridden = true;
+    } catch (e) { /* браузер не разрешил подменить — сохраним в нативном разрешении */ }
     map.resize();
     await new Promise(r => map.once('idle', r));
     return map.getCanvas();
   } finally {
     // восстанавливаем после того, как вызывающий заберёт канвас
-    setTimeout(() => {
-      Object.defineProperty(window, 'devicePixelRatio', { value: prev, configurable: true });
+    if (overridden) setTimeout(() => {
+      try { Object.defineProperty(window, 'devicePixelRatio', { value: prev, configurable: true }); } catch (e) {}
       map.resize();
     }, 0);
   }
 }
 
 function stampName(prefix) {
-  const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
+  // местное время, а не UTC: иначе имя файла в Минске отстаёт на 3 часа
+  const d = new Date();
+  const p = n => String(n).padStart(2, '0');
+  const ts = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + '-' + p(d.getMinutes());
   return prefix + ts + '.png';
 }
 
@@ -711,10 +1833,11 @@ document.getElementById('shotPreview').onclick = () => {
 
 // --- сохранение скриншота в высоком разрешении ---
 document.getElementById('shotBtn').onclick = async () => {
-  const status = document.getElementById('status');
+  if (captureBusy) return; // защита от двойного клика: рендеры не должны наслаиваться
+  setCaptureBusy(true);
   const k = +qualitySeg.dataset.value || 2;
   try {
-    status.textContent = 'Готовим изображение…';
+    setStatus('Готовим изображение…');
     const src = await renderAtQuality(k);
     const out = document.createElement('canvas');
     out.width = src.width; out.height = src.height;
@@ -722,9 +1845,11 @@ document.getElementById('shotBtn').onclick = async () => {
     blitProcessed(ctx, src, 0, 0, out.width, out.height);
     drawOverlays(ctx, out.width, out.height, k);
     download(out, stampName('схема_'));
-    status.textContent = 'Сохранено: ' + out.width + '×' + out.height + ' px';
+    setStatus('Сохранено: ' + out.width + '×' + out.height + ' px', 'ok');
   } catch (e) {
-    status.textContent = 'Ошибка: ' + e.message;
+    setStatus('Ошибка: ' + e.message, 'err');
+  } finally {
+    setCaptureBusy(false);
   }
 };
 
@@ -734,9 +1859,11 @@ const snipOverlay = document.getElementById('snipOverlay');
 const snipRect = document.getElementById('snipRect');
 const frame100 = document.getElementById('frame100');
 const snipHint = document.getElementById('snipHint');
+const isTouch = window.matchMedia('(pointer: coarse)').matches;
+const cancelHint = isTouch ? 'Нажмите кнопку ещё раз — отмена' : 'Esc — отмена';
 const HINTS = {
-  snip: 'Выделите область мышью — сохранится только она. Esc — отмена',
-  frame: () => 'Квадрат ' + frameSide() + '×' + frameSide() + ' — сохранится то, что в нём. Клик — снять. Esc — отмена'
+  snip: 'Выделите область мышью или пальцем — сохранится только она. ' + cancelHint,
+  frame: () => 'Квадрат ' + frameSide() + '×' + frameSide() + ' — сохранится то, что в нём. Клик — снять. ' + cancelHint
 };
 let snip = null; // {x0, y0, x?, y?, w?, h?}
 
@@ -745,8 +1872,15 @@ const isSnipping = () => document.body.classList.contains('snipping');
 
 // размер квадрата задаёт пользователь
 const frameSizeEl = document.getElementById('frameSize');
-function frameSide() { return +frameSizeEl.value || 100; }
+function maxFrameSide() {
+  // кадр не может быть больше видимой области, иначе на телефоне он обрезается
+  return Math.max(20, Math.min(800, Math.floor(Math.min(window.innerWidth, window.innerHeight)) - 24));
+}
+function frameSide() { return Math.max(20, Math.min(+frameSizeEl.value || 100, maxFrameSide())); }
 function updateFrameUI() {
+  const max = maxFrameSide();
+  if (+frameSizeEl.max !== max) frameSizeEl.max = max;
+  if (+frameSizeEl.value > max) frameSizeEl.value = max;
   const s = frameSide();
   document.getElementById('frameVal').textContent = s + ' px';
   document.getElementById('frameBtn').textContent = '⬜ Кадр ' + s + '×' + s;
@@ -754,6 +1888,7 @@ function updateFrameUI() {
   frame100.style.height = s + 'px';
 }
 frameSizeEl.addEventListener('input', () => { updateFrameUI(); saveSettings(); });
+window.addEventListener('resize', updateFrameUI);
 updateFrameUI();
 
 function stopModes() {
@@ -808,21 +1943,24 @@ snipOverlay.addEventListener('pointermove', e => {
 
 snipOverlay.addEventListener('pointerup', async e => {
   if (isFraming()) { // квадрат = ровно то, что видно внутри рамки на экране
+    if (captureBusy) return;
+    setCaptureBusy(true);
     const side = frameSide();
     const { x, y } = moveFrame(e.clientX, e.clientY);
-    const status = document.getElementById('status');
     try {
-      const dpr = window.devicePixelRatio || 1;
-      const src = map.getCanvas();
-      const s = Math.round(side * dpr);
+      const k = +qualitySeg.dataset.value || 2;
+      const src = await renderAtQuality(k); // кадр тоже уважает выбранное 1×–4×
       const out = document.createElement('canvas');
-      out.width = side; out.height = side;
+      out.width = Math.round(side * k); out.height = Math.round(side * k);
       const ctx = out.getContext('2d');
-      blitProcessed(ctx, src, Math.round(x * dpr), Math.round(y * dpr), s, s, side, side);
+      blitProcessed(ctx, src, Math.round(x * k), Math.round(y * k), out.width, out.height);
+      drawOverlays(ctx, out.width, out.height, k, { x: x, y: y });
       download(out, stampName('кадр_' + side + 'x' + side + '_'));
-      status.textContent = 'Кадр сохранён: ' + side + '×' + side + ' px';
+      setStatus('Кадр сохранён: ' + out.width + '×' + out.height + ' px', 'ok');
     } catch (err) {
-      status.textContent = 'Ошибка: ' + err.message;
+      setStatus('Ошибка: ' + err.message, 'err');
+    } finally {
+      setCaptureBusy(false);
     }
     return;
   }
@@ -830,22 +1968,35 @@ snipOverlay.addEventListener('pointerup', async e => {
   const { x, y, w, h } = snip;
   stopModes();
   if (w < 10 || h < 10) return; // слишком мелкое выделение — считаем отменой
+  if (captureBusy) return;
+  setCaptureBusy(true);
 
-  const status = document.getElementById('status');
   const k = +qualitySeg.dataset.value || 2;
   try {
-    status.textContent = 'Готовим изображение…';
+    setStatus('Готовим изображение…');
     const src = await renderAtQuality(k);
     const out = document.createElement('canvas');
     out.width = Math.round(w * k); out.height = Math.round(h * k);
     const ctx = out.getContext('2d');
     blitProcessed(ctx, src, Math.round(x * k), Math.round(y * k), out.width, out.height);
-    drawOverlays(ctx, out.width, out.height, k); // заголовок — в углу фрагмента
+    drawOverlays(ctx, out.width, out.height, k, { x: x, y: y }); // заголовок — в углу фрагмента
     download(out, stampName('схема_область_'));
-    status.textContent = 'Сохранено: ' + out.width + '×' + out.height + ' px';
+    setStatus('Сохранено: ' + out.width + '×' + out.height + ' px', 'ok');
   } catch (err) {
-    status.textContent = 'Ошибка: ' + err.message;
+    setStatus('Ошибка: ' + err.message, 'err');
+  } finally {
+    setCaptureBusy(false);
   }
+});
+
+map.on('load', () => {
+  ensureCadLayer();
+  // если пользователь успел что-то импортировать до загрузки стиля — не перезаписываем
+  if (!cadLines.length && !labelItems.length && !cadCalib.length) restoreProject();
+  syncCadUI();
+  renderCadLayerList();
+  cadStatusUpdate();
+  renderLabelList();
 });
 
 document.getElementById('title').addEventListener('input', saveSettings);
