@@ -301,6 +301,8 @@
   .map-label .ml-h.rot { top: -30px; left: 50%; transform: translateX(-50%); cursor: grab; }
   .map-label .ml-h.siz { right: -10px; bottom: -10px; cursor: nwse-resize; }
   .map-label .ml-h.siz::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .map-label .ml-h.del { left: -10px; bottom: -10px; font-size: 15px; cursor: pointer; }
+  .map-label .ml-h.del:hover { background: #d40000; border-color: #d40000; color: #fff; }
   .map-label.sel .ml-txt { outline: 1px dashed currentColor; outline-offset: 3px; }
   body.dark .map-label .ml-h { background: #111; border-color: #fff; color: #fff; }
   body.label-transforming, body.label-transforming * { cursor: grabbing !important; }
@@ -403,7 +405,7 @@
     <input type="text" id="labelText" placeholder="Текст (или кликните улицу на карте)" style="margin-top:8px">
     <label class="slider-label" style="margin-top:10px" title="Выберите подпись на карте — ползунок изменит только её. Без выбора — все подписи."><span>Размер подписи</span><span id="labelFontVal" class="val">16 px</span></label>
     <div class="inline"><input type="range" id="labelFont" min="8" max="120" step="1" value="16" title="Выберите подпись на карте — ползунок изменит только её"></div>
-    <div class="hint" style="margin-top:6px">Клик по подписи на карте — кружки: ↻ поворот, нижний угол — размер. Перетаскивание сдвигает, двойной клик правит текст.</div>
+    <div class="hint" style="margin-top:6px">Клик по подписи на карте — кружки: ↻ поворот, нижний угол — размер, × — удалить (или клавиша Delete). Перетаскивание сдвигает, двойной клик правит текст.</div>
     <div id="labelList"></div>
   </div>
 
@@ -1461,16 +1463,25 @@ function markerLabelOf(l) {
   const siz = document.createElement('button');
   siz.type = 'button'; siz.className = 'ml-h siz';
   siz.title = 'Размер: потяните за угол от центра';
-  inner.append(txt, rot, siz);
+  const del = document.createElement('button');
+  del.type = 'button'; del.className = 'ml-h del'; del.textContent = '×';
+  del.title = 'Удалить подпись (или клавиша Delete)';
+  inner.append(txt, rot, siz, del);
   wrap.appendChild(inner);
-  l.el = { wrap, in: inner, txt, rot, siz };
+  l.el = { wrap, in: inner, txt, rot, siz, del };
   applyLabelVisual(l);
-  wrap.title = 'Клик — выбрать. Перетащите, чтобы сдвинуть. Двойной клик — изменить текст, правый клик — удалить';
-  for (const h of [rot, siz]) {
-    h.addEventListener('pointerdown', e => beginLabelDrag(e, l, h === rot ? 'rot' : 'size'));
+  wrap.title = 'Клик — выбрать. Перетащите, чтобы сдвинуть. Двойной клик — изменить текст. Удалить — ×, Delete или правый клик';
+  for (const h of [rot, siz, del]) {
     h.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); });
     h.addEventListener('touchstart', e => { e.stopPropagation(); }, { passive: true });
   }
+  rot.addEventListener('pointerdown', e => beginLabelDrag(e, l, 'rot'));
+  siz.addEventListener('pointerdown', e => beginLabelDrag(e, l, 'size'));
+  del.addEventListener('pointerdown', e => { e.stopPropagation(); });
+  del.addEventListener('click', e => {
+    e.stopPropagation();
+    if (confirm('Удалить подпись «' + l.text + '»?')) removeLabel(l);
+  });
   txt.addEventListener('click', e => { e.stopPropagation(); selectLabel(l); });
   txt.addEventListener('dblclick', e => { e.stopPropagation(); editLabel(l); });
   txt.addEventListener('contextmenu', e => {
@@ -1592,6 +1603,11 @@ window.addEventListener('keydown', e => {
   if (!selectedLabel) return;
   const tag = ((e.target && e.target.tagName) || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    if (confirm('Удалить подпись «' + selectedLabel.text + '»?')) removeLabel(selectedLabel);
+    return;
+  }
   let handled = true;
   if (e.key === '+' || e.key === '=') selectedLabel.size = Math.min(LABEL_MAX, selectedLabel.size + 2);
   else if (e.key === '-' || e.key === '_') selectedLabel.size = Math.max(LABEL_MIN, selectedLabel.size - 2);
