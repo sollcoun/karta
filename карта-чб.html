@@ -283,6 +283,28 @@
     text-shadow: -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000, 1px 1px 0 #000, 0 0 3px #000;
   }
   .map-label:active { cursor: grabbing; }
+  .map-label .ml-in {
+    position: relative; display: inline-block; white-space: nowrap; line-height: 1;
+    transform-origin: 50% 50%;
+  }
+  .map-label .ml-txt { display: inline-block; cursor: grab; }
+  .map-label .ml-h {
+    position: absolute; width: 20px; height: 20px; padding: 0; margin: 0;
+    display: none; align-items: center; justify-content: center;
+    border-radius: 50%; border: 1.5px solid #000; background: #fff; color: #000;
+    font-size: 12px; line-height: 1; font-weight: 400; cursor: pointer; z-index: 3;
+    touch-action: none; text-shadow: none;
+    box-sizing: border-box; box-shadow: 0 1px 4px rgba(0,0,0,.35);
+  }
+  .map-label.sel { z-index: 6; }
+  .map-label.sel .ml-h { display: flex; }
+  .map-label .ml-h.rot { top: -30px; left: 50%; transform: translateX(-50%); cursor: grab; }
+  .map-label .ml-h.siz { right: -10px; bottom: -10px; cursor: nwse-resize; }
+  .map-label .ml-h.siz::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .map-label.sel .ml-txt { outline: 1px dashed currentColor; outline-offset: 3px; }
+  body.dark .map-label .ml-h { background: #111; border-color: #fff; color: #fff; }
+  body.label-transforming, body.label-transforming * { cursor: grabbing !important; }
+  #labelList .lab.sel { box-shadow: inset 0 0 0 1.5px var(--accent); }
 </style>
 </head>
 <body>
@@ -379,8 +401,9 @@
       <button id="clearLabelsBtn">Убрать все</button>
     </div>
     <input type="text" id="labelText" placeholder="Текст (или кликните улицу на карте)" style="margin-top:8px">
-    <label class="slider-label" style="margin-top:10px"><span>Размер подписей</span><span id="labelFontVal" class="val">16 px</span></label>
-    <div class="inline"><input type="range" id="labelFont" min="10" max="48" step="1" value="16"></div>
+    <label class="slider-label" style="margin-top:10px" title="Выберите подпись на карте — ползунок изменит только её. Без выбора — все подписи."><span>Размер подписи</span><span id="labelFontVal" class="val">16 px</span></label>
+    <div class="inline"><input type="range" id="labelFont" min="8" max="120" step="1" value="16" title="Выберите подпись на карте — ползунок изменит только её"></div>
+    <div class="hint" style="margin-top:6px">Клик по подписи на карте — кружки: ↻ поворот, нижний угол — размер. Перетаскивание сдвигает, двойной клик правит текст.</div>
     <div id="labelList"></div>
   </div>
 
@@ -1354,27 +1377,113 @@ document.getElementById('cadScale').addEventListener('input', e => {
 });
 
 // ===================== СВОИ ПОДПИСИ =====================
-let labelItems = [];        // {id,text,lon,lat,marker}
+let labelItems = [];        // {id,text,lon,lat,size,rot,marker,el}
 let labelSeq = 0;
 let customLabelSize = 16;
 let labelPlacement = false;
+let selectedLabel = null;
+const LABEL_MIN = 8, LABEL_MAX = 120;
+
+function applyLabelVisual(l) {
+  if (!l.el) return;
+  l.el.txt.textContent = l.text;
+  l.el.txt.style.fontSize = l.size + 'px';
+  l.el.in.style.transform = 'rotate(' + (l.rot || 0) + 'deg)';
+}
+function selectLabel(l) {
+  if (selectedLabel === l) return;
+  deselectLabel();
+  selectedLabel = l;
+  if (l && l.el) l.el.wrap.classList.add('sel');
+  if (l) {
+    document.getElementById('labelFont').value = Math.round(l.size);
+    document.getElementById('labelFontVal').textContent = Math.round(l.size) + ' px';
+  }
+  renderLabelList();
+}
+function deselectLabel() {
+  if (!selectedLabel) return;
+  if (selectedLabel.el) selectedLabel.el.wrap.classList.remove('sel');
+  selectedLabel = null;
+  renderLabelList();
+}
+function labelScreenCenter(l) {
+  const r = map.getContainer().getBoundingClientRect();
+  const p = map.project([l.lon, l.lat]);
+  return { x: r.left + p.x, y: r.top + p.y };
+}
+// потянуть за кружок сверху — поворот, за угол — размер
+function beginLabelDrag(e, l, mode) {
+  e.preventDefault(); e.stopPropagation();
+  selectLabel(l);
+  const c = labelScreenCenter(l);
+  const startAng = Math.atan2(e.clientY - c.y, e.clientX - c.x) * 180 / Math.PI;
+  const startRot = l.rot || 0;
+  const startDist = Math.max(1, Math.hypot(e.clientX - c.x, e.clientY - c.y));
+  const startSize = l.size;
+  document.body.classList.add('label-transforming');
+  const move = ev => {
+    if (mode === 'rot') {
+      let r = startRot + (Math.atan2(ev.clientY - c.y, ev.clientX - c.x) * 180 / Math.PI - startAng);
+      while (r <= -180) r += 360;
+      while (r > 180) r -= 360;
+      l.rot = ev.shiftKey ? Math.round(r / 15) * 15 : Math.round(r);
+    } else {
+      const d = Math.hypot(ev.clientX - c.x, ev.clientY - c.y);
+      const s = Math.round(startSize * d / startDist);
+      l.size = Math.max(LABEL_MIN, Math.min(LABEL_MAX, s));
+    }
+    applyLabelVisual(l);
+  };
+  const up = () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    document.body.classList.remove('label-transforming');
+    scheduleProjectSave();
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
+}
 function markerLabelOf(l) {
-  const el = document.createElement('div');
-  el.className = 'map-label';
-  el.textContent = l.text;
-  el.style.fontSize = customLabelSize + 'px';
-  el.title = 'Перетащите. Двойной клик — изменить, правый клик — удалить';
-  const m = new maplibregl.Marker({ element: el, draggable: true, anchor: 'center' })
+  if (!Number.isFinite(l.size)) l.size = customLabelSize;
+  if (!Number.isFinite(l.rot)) l.rot = 0;
+  const wrap = document.createElement('div');
+  wrap.className = 'map-label';
+  const inner = document.createElement('div');
+  inner.className = 'ml-in';
+  const txt = document.createElement('span');
+  txt.className = 'ml-txt';
+  const rot = document.createElement('button');
+  rot.type = 'button'; rot.className = 'ml-h rot'; rot.textContent = '↻';
+  rot.title = 'Повернуть: потяните за кружок (Shift — шаг 15°)';
+  const siz = document.createElement('button');
+  siz.type = 'button'; siz.className = 'ml-h siz';
+  siz.title = 'Размер: потяните за угол от центра';
+  inner.append(txt, rot, siz);
+  wrap.appendChild(inner);
+  l.el = { wrap, in: inner, txt, rot, siz };
+  applyLabelVisual(l);
+  wrap.title = 'Клик — выбрать. Перетащите, чтобы сдвинуть. Двойной клик — изменить текст, правый клик — удалить';
+  for (const h of [rot, siz]) {
+    h.addEventListener('pointerdown', e => beginLabelDrag(e, l, h === rot ? 'rot' : 'size'));
+    h.addEventListener('mousedown', e => { e.stopPropagation(); e.preventDefault(); });
+    h.addEventListener('touchstart', e => { e.stopPropagation(); }, { passive: true });
+  }
+  txt.addEventListener('click', e => { e.stopPropagation(); selectLabel(l); });
+  txt.addEventListener('dblclick', e => { e.stopPropagation(); editLabel(l); });
+  txt.addEventListener('contextmenu', e => {
+    e.preventDefault(); e.stopPropagation();
+    if (confirm('Удалить подпись «' + l.text + '»?')) removeLabel(l);
+  });
+  const m = new maplibregl.Marker({ element: wrap, draggable: true, anchor: 'center' })
     .setLngLat([l.lon, l.lat]).addTo(map);
+  m.on('dragstart', () => selectLabel(l));
   m.on('dragend', () => {
     const p = m.getLngLat();
     l.lon = p.lng; l.lat = p.lat;
     scheduleProjectSave();
-  });
-  el.addEventListener('dblclick', e => { e.stopPropagation(); editLabel(l); });
-  el.addEventListener('contextmenu', e => {
-    e.preventDefault(); e.stopPropagation();
-    if (confirm('Удалить подпись «' + l.text + '»?')) removeLabel(l);
   });
   l.marker = m;
 }
@@ -1384,26 +1493,29 @@ function editLabel(l) {
   const v = t.trim();
   if (!v) { removeLabel(l); return; }
   l.text = v;
-  l.marker.getElement().textContent = v;
+  applyLabelVisual(l);
   renderLabelList();
   scheduleProjectSave();
 }
 function removeLabel(l) {
+  if (selectedLabel === l) deselectLabel();
   if (l.marker) l.marker.remove();
+  l.marker = null; l.el = null;
   labelItems = labelItems.filter(x => x !== l);
   renderLabelList();
   scheduleProjectSave();
 }
 function addCustomLabel(text, lon, lat) {
-  const l = { id: ++labelSeq, text: text, lon: lon, lat: lat };
+  const l = { id: ++labelSeq, text: text, lon: lon, lat: lat, size: customLabelSize, rot: 0 };
   labelItems.push(l);
   markerLabelOf(l);
   renderLabelList();
+  selectLabel(l);
   scheduleProjectSave();
   return l;
 }
 function updateLabelStyle() {
-  for (const l of labelItems) if (l.marker) l.marker.getElement().style.fontSize = customLabelSize + 'px';
+  for (const l of labelItems) { l.size = customLabelSize; applyLabelVisual(l); }
   document.getElementById('labelFont').value = customLabelSize;
   document.getElementById('labelFontVal').textContent = customLabelSize + ' px';
 }
@@ -1412,12 +1524,15 @@ function renderLabelList() {
   box.innerHTML = '';
   for (const l of labelItems) {
     const row = document.createElement('div');
-    row.className = 'lab';
+    row.className = 'lab' + (l === selectedLabel ? ' sel' : '');
     const txt = document.createElement('span');
     txt.className = 'txt';
     txt.textContent = l.text;
-    txt.title = 'Показать на карте';
-    txt.onclick = () => map.flyTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 16), duration: 500 });
+    txt.title = 'Показать на карте и выбрать';
+    txt.onclick = () => {
+      map.flyTo({ center: [l.lon, l.lat], zoom: Math.max(map.getZoom(), 16), duration: 500 });
+      selectLabel(l);
+    };
     const ed = document.createElement('button');
     ed.textContent = '✎';
     ed.title = 'Изменить';
@@ -1431,11 +1546,13 @@ function renderLabelList() {
   }
 }
 function clearLabelMarkers() {
+  deselectLabel();
   for (const l of labelItems) if (l.marker) l.marker.remove();
-  for (const l of labelItems) delete l.marker;
+  for (const l of labelItems) { delete l.marker; delete l.el; }
 }
 function startLabelPlacement() {
   stopModes();
+  deselectLabel();
   labelPlacement = true;
   document.body.classList.add('labeling');
   document.getElementById('modeHint').textContent = 'Кликните место на карте. Если попадёте на улицу — возьмём её название. Esc — отмена';
@@ -1457,11 +1574,38 @@ document.getElementById('clearLabelsBtn').onclick = () => {
 };
 document.getElementById('labelFont').addEventListener('input', e => {
   customLabelSize = +e.target.value;
-  updateLabelStyle();
+  if (selectedLabel) {
+    // выбрана конкретная подпись — меняем только её
+    selectedLabel.size = customLabelSize;
+    applyLabelVisual(selectedLabel);
+    document.getElementById('labelFontVal').textContent = customLabelSize + ' px';
+  } else {
+    updateLabelStyle();
+  }
   scheduleProjectSave();
 });
 document.getElementById('labelText').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); startLabelPlacement(); }
+});
+// клавиши для выбранной подписи: +/- размер, [/] поворот
+window.addEventListener('keydown', e => {
+  if (!selectedLabel) return;
+  const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+  let handled = true;
+  if (e.key === '+' || e.key === '=') selectedLabel.size = Math.min(LABEL_MAX, selectedLabel.size + 2);
+  else if (e.key === '-' || e.key === '_') selectedLabel.size = Math.max(LABEL_MIN, selectedLabel.size - 2);
+  else if (e.code === 'BracketLeft') selectedLabel.rot -= 5;
+  else if (e.code === 'BracketRight') selectedLabel.rot += 5;
+  else handled = false;
+  if (!handled) return;
+  e.preventDefault();
+  while (selectedLabel.rot <= -180) selectedLabel.rot += 360;
+  while (selectedLabel.rot > 180) selectedLabel.rot -= 360;
+  applyLabelVisual(selectedLabel);
+  document.getElementById('labelFont').value = Math.round(selectedLabel.size);
+  document.getElementById('labelFontVal').textContent = Math.round(selectedLabel.size) + ' px';
+  scheduleProjectSave();
 });
 
 map.on('click', e => {
@@ -1473,7 +1617,7 @@ map.on('click', e => {
     calibDialog.hidden = false;
     return;
   }
-  if (!labelPlacement) return;
+  if (!labelPlacement) { deselectLabel(); return; }
   let text = document.getElementById('labelText').value.trim();
   if (!text) {
     try {
@@ -1498,6 +1642,7 @@ window.addEventListener('keydown', e => {
   if (labelPlacement) stopLabelPlacement();
   if (!pasteDialog.hidden) closePasteDialog();
   if (!calibDialog.hidden) closeCalib();
+  deselectLabel();
 });
 
 // ===================== ПРОЕКТ =====================
@@ -1513,7 +1658,7 @@ function buildProject() {
       lines: cadLines
     },
     calib: cadCalib,
-    labels: labelItems.map(l => ({ text: l.text, lon: l.lon, lat: l.lat })),
+    labels: labelItems.map(l => ({ text: l.text, lon: l.lon, lat: l.lat, size: l.size, rot: l.rot })),
     labelSize: customLabelSize,
     title: document.getElementById('title').value,
     view: { lon: c.lng, lat: c.lat, zoom: map.getZoom() }
@@ -1547,9 +1692,16 @@ function applyProject(o, setView) {
     cadHidden = new Set(Array.isArray(o.cad.hidden) ? o.cad.hidden : []);
   }
   if (Array.isArray(o.calib)) cadCalib = o.calib.filter(c => c && Number.isFinite(+c.x) && Number.isFinite(+c.y) && Number.isFinite(+c.lon) && Number.isFinite(+c.lat));
+  if (+o.labelSize) customLabelSize = Math.max(LABEL_MIN, Math.min(LABEL_MAX, +o.labelSize));
   clearLabelMarkers();
-  labelItems = Array.isArray(o.labels) ? o.labels.filter(l => l && typeof l === 'object').map(l => ({ id: ++labelSeq, text: String(l.text || ''), lon: +l.lon, lat: +l.lat })).filter(l => l.text && Number.isFinite(l.lon) && Number.isFinite(l.lat)) : [];
-  if (+o.labelSize) customLabelSize = Math.max(10, Math.min(48, +o.labelSize));
+  labelItems = Array.isArray(o.labels) ? o.labels.filter(l => l && typeof l === 'object').map(l => ({
+    id: ++labelSeq,
+    text: String(l.text || ''),
+    lon: +l.lon,
+    lat: +l.lat,
+    size: Math.max(LABEL_MIN, Math.min(LABEL_MAX, Number.isFinite(+l.size) ? +l.size : customLabelSize)),
+    rot: Number.isFinite(+l.rot) ? +l.rot : 0
+  })).filter(l => l.text && Number.isFinite(l.lon) && Number.isFinite(l.lat)) : [];
   if (typeof o.title === 'string') document.getElementById('title').value = o.title;
   if (setView && o.view && Number.isFinite(+o.view.lon) && Number.isFinite(+o.view.lat)) {
     map.jumpTo({ center: [+o.view.lon, +o.view.lat], zoom: +o.view.zoom || map.getZoom() });
@@ -1722,16 +1874,21 @@ function drawCustomLabels(ctx, k, ox, oy) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = '600 ' + Math.round(customLabelSize * k) + 'px -apple-system, "Segoe UI", Arial, sans-serif';
   ctx.lineJoin = 'round';
   for (const l of labelItems) {
+    const size = (Number.isFinite(l.size) ? l.size : customLabelSize) * k;
     const p = map.project([l.lon, l.lat]);
     const x = (p.x - ox) * k, y = (p.y - oy) * k;
+    ctx.save();
+    ctx.translate(x, y);
+    if (l.rot) ctx.rotate(l.rot * Math.PI / 180);
+    ctx.font = '600 ' + Math.round(size) + 'px -apple-system, "Segoe UI", Arial, sans-serif';
     ctx.strokeStyle = dark ? '#000' : '#fff';
-    ctx.lineWidth = Math.max(2, customLabelSize * k * 0.28);
-    ctx.strokeText(l.text, x, y);
+    ctx.lineWidth = Math.max(2, size * 0.28);
+    ctx.strokeText(l.text, 0, 0);
     ctx.fillStyle = dark ? '#fff' : '#000';
-    ctx.fillText(l.text, x, y);
+    ctx.fillText(l.text, 0, 0);
+    ctx.restore();
   }
   ctx.restore();
 }
