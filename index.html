@@ -107,6 +107,7 @@
   .slider-label, .row label.slider-label { display: flex; justify-content: space-between; align-items: center; }
   .inline { display: flex; align-items: center; gap: 8px; }
   .inline input[type=range] { flex: 1; }
+  .inline input[type=color] { width: 46px; height: 28px; padding: 2px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); cursor: pointer; }
   .val { min-width: 40px; text-align: right; font-size: 12px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 
   input[type=range] { accent-color: var(--accent); width: 100%; }
@@ -486,10 +487,12 @@
 
       <div class="sec">Вид чертежа</div>
       <div class="row">
-        <label class="slider-label"><span>Толщина линий</span><span id="cadWidthVal" class="val">1.5 px</span></label>
+        <label class="slider-label"><span>Цвет линий</span><span id="cadColorVal" class="val">#111111</span></label>
+        <div class="inline"><input type="color" id="cadColor" value="#111111" aria-label="Цвет линий чертежа"></div>
+        <label class="slider-label" style="margin-top:10px"><span>Ширина линий</span><span id="cadWidthVal" class="val">1.5 px</span></label>
         <div class="inline"><input type="range" id="cadWidth" min="0.5" max="10" step="0.5" value="1.5"></div>
-        <label class="slider-label" style="margin-top:10px"><span>Подгонка масштаба</span><span id="cadScaleVal" class="val">100%</span></label>
-        <div class="inline"><input type="range" id="cadScale" min="0.5" max="2" step="0.01" value="1"></div>
+        <label class="slider-label" style="margin-top:10px" title="Размер всего чертежа относительно его центра"><span>Размер чертежа</span><span id="cadScaleVal" class="val">100%</span></label>
+        <div class="inline"><input type="range" id="cadScale" min="0.1" max="5" step="0.01" value="1"></div>
         <div class="btn-row" style="margin-top:8px">
           <button id="calibBtn" type="button">🎯 Привязка</button>
           <button id="cadFitBtn" type="button">Показать</button>
@@ -964,6 +967,7 @@ let cadLines = [];          // {layer, closed, pts:[[x,y],...]}
 let cadGeographic = false;  // true — pts уже lon/lat (WGS84)
 let cadCalib = [];          // {x,y,lon,lat}
 let cadWidth = 1.5;
+let cadColor = '#111111';
 let cadScale = 1;
 let cadHidden = new Set();
 let cadSourceAdded = false;
@@ -1306,7 +1310,7 @@ function ensureCadLayer() {
     type: 'line',
     source: 'cad-source',
     layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': '#111111', 'line-width': cadWidth, 'line-opacity': 0.95 }
+    paint: { 'line-color': cadColor, 'line-width': cadWidth, 'line-opacity': 0.95 }
   }, firstSymbol);
   cadSourceAdded = true;
 }
@@ -1328,6 +1332,7 @@ function renderCad() {
   }
   map.getSource('cad-source').setData({ type: 'FeatureCollection', features });
   map.setPaintProperty('cad-lines', 'line-width', cadWidth);
+  map.setPaintProperty('cad-lines', 'line-color', cadColor);
 }
 function fitCad() {
   const F = cadGeographic ? null : similarity();
@@ -1731,6 +1736,11 @@ document.getElementById('cadClearBtn').onclick = () => {
   cadLines = []; cadCalib = []; cadHidden.clear(); cadPendingCalib = null;
   renderCadLayerList(); renderCad(); cadStatusUpdate(); scheduleProjectSave();
 };
+document.getElementById('cadColor').addEventListener('input', e => {
+  cadColor = e.target.value;
+  document.getElementById('cadColorVal').textContent = cadColor;
+  renderCad(); scheduleProjectSave();
+});
 document.getElementById('cadWidth').addEventListener('input', e => {
   cadWidth = +e.target.value;
   document.getElementById('cadWidthVal').textContent = cadWidth.toFixed(1) + ' px';
@@ -2011,6 +2021,7 @@ function buildProject() {
     version: 1,
     cad: {
       geographic: cadGeographic,
+      color: cadColor,
       width: cadWidth,
       scale: cadScale,
       hidden: [...cadHidden],
@@ -2034,6 +2045,8 @@ function scheduleProjectSave() {
   saveTimer = setTimeout(saveProjectLocal, 250);
 }
 function syncCadUI() {
+  document.getElementById('cadColor').value = cadColor;
+  document.getElementById('cadColorVal').textContent = cadColor;
   document.getElementById('cadWidth').value = cadWidth;
   document.getElementById('cadWidthVal').textContent = cadWidth.toFixed(1) + ' px';
   document.getElementById('cadScale').value = cadScale;
@@ -2050,6 +2063,7 @@ function applyProject(o, setView) {
   if (o.cad && Array.isArray(o.cad.lines)) {
     cadLines = o.cad.lines.filter(l => l && Array.isArray(l.pts) && l.pts.length > 1);
     cadGeographic = !!o.cad.geographic;
+    cadColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(o.cad.color || '')) ? o.cad.color : '#111111';
     cadWidth = +o.cad.width || 1.5;
     cadScale = +o.cad.scale || 1;
     cadHidden = new Set(Array.isArray(o.cad.hidden) ? o.cad.hidden : []);
@@ -2367,7 +2381,7 @@ function buildSvg() {
   for (const it of g.items) {
     if (it.t === 'line') {
       const pts = it.pts.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' ');
-      s += '<polyline points="' + pts + '" fill="none" stroke="' + ink + '" stroke-width="' + cadWidth + '" stroke-linejoin="round" stroke-linecap="round"/>';
+      s += '<polyline points="' + pts + '" fill="none" stroke="' + cadColor + '" stroke-width="' + cadWidth + '" stroke-linejoin="round" stroke-linecap="round"/>';
     } else {
       const size = Math.round(it.size);
       const x = it.x.toFixed(2), y = it.y.toFixed(2);
@@ -2380,6 +2394,13 @@ function buildSvg() {
     s += '<text x="' + (b.x + 14).toFixed(2) + '" y="' + (b.y + 29).toFixed(2) + '" font-family="Arial" font-weight="bold" font-size="26" fill="' + ink + '">' + xmlEscape(b.text) + '</text>';
   }
   return s + '</svg>';
+}
+
+function hexToRgb01(hex) {
+  let h = String(hex || '').replace('#', '');
+  if (h.length === 3) h = h.split('').map(c => c + c).join('');
+  if (!/^[0-9a-f]{6}$/i.test(h)) h = '111111';
+  return [0, 2, 4].map(i => (parseInt(h.slice(i, i + 2), 16) / 255).toFixed(4));
 }
 
 // подписи и заголовок в PDF идут растром (кириллица), линии — векторные команды
@@ -2434,7 +2455,7 @@ function buildPdf() {
   put('%PDF-1.4\n');
   let content = dark ? '0.078 0.078 0.086 rg\n' : '1 1 1 rg\n';
   content += '0 0 ' + W + ' ' + H + ' re f\n';
-  content += 'q\n' + (dark ? '1 1 1 RG\n' : '0.067 0.067 0.067 RG\n') + cadWidth.toFixed(2) + ' w\n';
+  content += 'q\n' + hexToRgb01(cadColor).join(' ') + ' RG\n' + cadWidth.toFixed(2) + ' w\n';
   for (const it of g.items) if (it.t === 'line') {
     content += it.pts.map((p, i) => (i ? 'l' : 'm') + ' ' + p[0].toFixed(2) + ' ' + (H - p[1]).toFixed(2)).join('\n') + '\n';
     if (it.closed) content += 'h\n';
