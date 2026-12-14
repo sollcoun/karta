@@ -173,6 +173,7 @@
   .btn-row button { flex: 1; }
   .hint { font-size: 11.5px; line-height: 1.45; color: var(--text-tertiary); margin-top: 6px; }
   .hint.err { color: var(--err); }
+  #measureResult { white-space: pre-line; }
   button.link-btn { width: auto; background: transparent; color: var(--accent); font-weight: 500; text-align: left; padding: 7px 2px; }
   button.link-btn:hover { background: transparent; text-decoration: underline; }
   body.dark button.link-btn { color: #6cb2ff; }
@@ -341,8 +342,9 @@
     border: 1px solid var(--border); box-shadow: 0 6px 20px rgba(0,0,0,.14);
     pointer-events: none; white-space: nowrap; display: none;
   }
-  body.labeling #modeHint, body.calib-picking #modeHint { display: block; }
-  body.labeling #map, body.calib-picking #map { cursor: crosshair; }
+  body.labeling #modeHint, body.calib-picking #modeHint, body.moving-cad #modeHint, body.measuring #modeHint { display: block; }
+  body.labeling #map, body.calib-picking #map, body.measuring #map { cursor: crosshair; }
+  body.moving-cad #map { cursor: move; }
 
   .map-label {
     font-weight: 600; color: #000; cursor: grab; user-select: none; white-space: nowrap;
@@ -413,6 +415,19 @@
 
       <div class="sec">Города Беларуси</div>
       <div id="cities"></div>
+
+      <div class="sec">Измерения</div>
+      <div class="row">
+        <div class="segmented" id="measureModeSeg" data-value="line">
+          <button type="button" data-v="line" class="on">Линия</button>
+          <button type="button" data-v="poly">Полигон</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="measureBtn" type="button">📏 Измерить</button>
+          <button id="measureResetBtn" type="button">Сброс</button>
+        </div>
+        <div id="measureResult" class="hint" aria-live="polite">Измерение по карте (WGS84). Режим «Линия»: кликайте точки на карте. Двойной клик или Esc — завершить.</div>
+      </div>
 
       <div class="sec">Отображение</div>
       <div class="row">
@@ -486,6 +501,17 @@
         </details>
       </div>
 
+      <div class="sec">Положение чертежа</div>
+      <div class="row">
+        <div class="btn-row">
+          <button id="cadMoveBtn" type="button">✥ Переместить</button>
+          <button id="cadResetPosBtn" type="button">Сбросить положение</button>
+        </div>
+        <label class="slider-label" style="margin-top:10px"><span>Поворот</span><span id="cadRotVal" class="val">0°</span></label>
+        <div class="inline"><input type="range" id="cadRot" min="-180" max="180" step="1" value="0"></div>
+        <div class="hint">Без привязки чертёж встаёт в центр карты: тяните его мышью и крутите ползунок. Esc или повторная кнопка — выход из режима перемещения.</div>
+      </div>
+
       <div class="sec">Свои подписи</div>
       <div class="row">
         <div class="btn-row">
@@ -535,6 +561,11 @@
         <button id="frameBtn" type="button">⬜ Кадр 100×100</button>
         <button id="snipBtn" type="button">✂️ Скриншот области</button>
         <button id="shotBtn" type="button" class="primary">📷 Сохранить скриншот</button>
+        <div class="btn-row" style="margin-top:8px">
+          <button id="svgBtn" type="button">⬇ SVG</button>
+          <button id="pdfBtn" type="button">⬇ PDF</button>
+        </div>
+        <div class="hint">Векторно: линии чертежа, свои подписи и заголовок. Подложка карты не включается; в PDF подписи вставлены растром, чтобы сохранить кириллицу.</div>
         <div id="status" role="status" aria-live="polite"></div>
         <img id="shotPreview" alt="" title="Последний скриншот — клик откроет полный">
         <div class="hint">После сохранения здесь появится миниатюра — клик по ней откроет полный снимок.</div>
@@ -605,7 +636,6 @@ map.addControl(new maplibregl.GeolocateControl({
 map.addControl(new maplibregl.FullscreenControl(), 'top-left');
 map.addControl(new maplibregl.ScaleControl({ unit: 'metric', maxWidth: 150 }), 'bottom-left');
 
-// --- базовые значения свойств стиля для пересчёта от оригинала ---
 // --- ч/б: ползунок затемняет сами линии (фон остаётся белым), 1.0 = как есть ---
 const statusEl = document.getElementById('status');
 function setStatus(msg, kind) {
@@ -939,6 +969,10 @@ let cadHidden = new Set();
 let cadSourceAdded = false;
 let cadPendingCalib = null; // {x,y} — ждём клик по карте
 let saveTimer = null;
+let cadOffsetFromFile = null; // [cx,cy] из заголовка #KARTA 2 OFFSET
+let cadAnchor = null;         // {lng,lat} — центр карты при импорте без привязки
+const cadTransform = { dx: 0, dy: 0, rot: 0, scale: 1 }; // сдвиг и поворот чертежа
+let cadMoving = false;
 
 function setCadStatus(msg, err) {
   const el = document.getElementById('cadStatus');
@@ -963,9 +997,18 @@ function looksNumeric(s) {
 
 function parseKarta(text) {
   const polys = [];
+  let offset = null;
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!line || line.startsWith('#') || !/^PL[;|,]/i.test(line)) continue;
+    if (!line) continue;
+    // новый заголовок AutoCAD: точки записаны относительно центра выборки
+    const m = /^#KARTA\s+2\s+OFFSET\s+([^\s]+)\s+([^\s]+)/i.exec(line);
+    if (m) {
+      const cx = num(m[1]), cy = num(m[2]);
+      if (cx !== null && cy !== null) offset = [cx, cy];
+      continue;
+    }
+    if (line.startsWith('#') || !/^PL[;|,]/i.test(line)) continue;
     const sep = line.includes(';') ? ';' : line.includes('|') ? '|' : ',';
     const t = line.split(sep).map(s => s.trim());
     const layer = t[1] || '';
@@ -977,6 +1020,8 @@ function parseKarta(text) {
     }
     if (pts.length > 1) polys.push({ layer, closed, pts });
   }
+  cadOffsetFromFile = polys.length ? offset : null;
+  if (offset) polys.offset = offset;
   return polys;
 }
 
@@ -1167,6 +1212,7 @@ function parseDxf(text) {
 }
 
 function parseCadText(text) {
+  cadOffsetFromFile = null;
   if (/(^|\n)\s*0\s*\r?\n\s*(SECTION|LWPOLYLINE|POLYLINE)/i.test(text) && /(LWPOLYLINE|POLYLINE|VERTEX|LINE|ARC|CIRCLE)/i.test(text)) {
     const p = parseDxf(text);
     if (p.length) return p;
@@ -1219,14 +1265,36 @@ function cadCenter() {
   return [Number.isFinite(x0) ? (x0 + x1) / 2 : 0, Number.isFinite(y0) ? (y0 + y1) / 2 : 0];
 }
 function cadToGeo(x, y, F, center) {
+  // масштаб из ползунка — вокруг центра чертежа
   if (cadScale !== 1) {
     x = center[0] + (x - center[0]) * cadScale;
     y = center[1] + (y - center[1]) * cadScale;
   }
-  if (cadGeographic || !F) return [x, y];
-  const qx = F.ar * x - F.ai * y + F.br;
-  const qy = F.ai * x + F.ar * y + F.bi;
-  return [F.lon0 + qx / F.mLon, F.lat0 + qy / F.mLat];
+  // положение чертежа: масштаб → поворот → сдвиг
+  if (cadTransform.scale !== 1) {
+    x = center[0] + (x - center[0]) * cadTransform.scale;
+    y = center[1] + (y - center[1]) * cadTransform.scale;
+  }
+  if (cadTransform.rot) {
+    const a = cadTransform.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const px = x - center[0], py = y - center[1];
+    x = center[0] + px * ca - py * sa;
+    y = center[1] + px * sa + py * ca;
+  }
+  x += cadTransform.dx;
+  y += cadTransform.dy;
+  if (cadGeographic) return [x, y];
+  if (F) {
+    const qx = F.ar * x - F.ai * y + F.br;
+    const qy = F.ai * x + F.ar * y + F.bi;
+    return [F.lon0 + qx / F.mLon, F.lat0 + qy / F.mLat];
+  }
+  // без привязки: локальные метры от центра карты в момент импорта
+  if (cadAnchor) {
+    const mLon = 111320 * Math.cos(cadAnchor.lat * Math.PI / 180);
+    return [cadAnchor.lng + x / mLon, cadAnchor.lat + y / 110540];
+  }
+  return [x, y];
 }
 
 function ensureCadLayer() {
@@ -1248,7 +1316,7 @@ function renderCad() {
   const F = cadGeographic ? null : similarity();
   const center = cadCenter();
   const features = [];
-  if (cadGeographic || F) {
+  if (cadGeographic || F || cadAnchor) {
     for (const l of cadLines) {
       if (cadHidden.has(l.layer || '(без слоя)')) continue;
       const coords = l.pts.map(p => cadToGeo(p[0], p[1], F, center));
@@ -1264,12 +1332,188 @@ function renderCad() {
 function fitCad() {
   const F = cadGeographic ? null : similarity();
   if (!cadLines.length) { setCadStatus('Сначала вставьте чертёж.', true); return; }
-  if (!cadGeographic && !F) { setCadStatus('Сначала задайте привязку по 2 точкам.', true); return; }
+  if (!cadGeographic && !F && !cadAnchor) { setCadStatus('Сначала задайте привязку по 2 точкам.', true); return; }
   const center = cadCenter();
   const b = new maplibregl.LngLatBounds();
   for (const l of cadLines) for (const p of l.pts) b.extend(cadToGeo(p[0], p[1], F, center));
   if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 18, duration: 700 });
 }
+
+// --- перемещение всего чертежа мышью/пальцем ---
+function startCadMove() {
+  stopModes();
+  stopLabelPlacement();
+  stopCalibPick();
+  cadMoving = true;
+  document.body.classList.add('moving-cad');
+  document.getElementById('cadMoveBtn').classList.add('on');
+  document.getElementById('modeHint').textContent = 'Тяните чертёж мышью. Esc или повторная кнопка — выход';
+  map.dragPan.disable();
+}
+function stopCadMove() {
+  if (!cadMoving) return;
+  cadMoving = false;
+  document.body.classList.remove('moving-cad');
+  document.getElementById('cadMoveBtn').classList.remove('on');
+  map.dragPan.enable();
+}
+function shiftCad(dLon, dLat) {
+  const F = cadGeographic ? null : similarity();
+  if (cadGeographic || (!cadAnchor && !F)) {
+    // старый/geographic режим: смещение в градусах
+    cadTransform.dx += dLon;
+    cadTransform.dy += dLat;
+  } else if (F && !cadAnchor) {
+    // с привязкой: переводим смещение карты в единицы чертежа
+    const mLon = 111320 * Math.cos(F.lat0 * Math.PI / 180), mLat = 110540;
+    const a = cadTransform.rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+    const ex = dLon * mLon, ey = dLat * mLat;
+    cadTransform.dx += (ex * ca + ey * sa) / F.scale;
+    cadTransform.dy += (-ex * sa + ey * ca) / F.scale;
+  } else if (cadAnchor) {
+    cadAnchor.lng += dLon;
+    cadAnchor.lat += dLat;
+  }
+  scheduleProjectSave();
+}
+
+const cadCanvasBox = map.getCanvasContainer();
+let cadDragFrom = null;
+cadCanvasBox.addEventListener('pointerdown', e => {
+  if (!cadMoving || e.button !== 0) return;
+  e.preventDefault();
+  try { cadCanvasBox.setPointerCapture(e.pointerId); } catch (err) {}
+  const r = cadCanvasBox.getBoundingClientRect();
+  cadDragFrom = map.unproject([e.clientX - r.left, e.clientY - r.top]);
+});
+cadCanvasBox.addEventListener('pointermove', e => {
+  if (!cadMoving || !cadDragFrom) return;
+  e.preventDefault();
+  const r = cadCanvasBox.getBoundingClientRect();
+  const ll = map.unproject([e.clientX - r.left, e.clientY - r.top]);
+  shiftCad(ll.lng - cadDragFrom.lng, ll.lat - cadDragFrom.lat);
+  cadDragFrom = ll;
+  renderCad();
+});
+function endCadDrag() { cadDragFrom = null; }
+cadCanvasBox.addEventListener('pointerup', endCadDrag);
+cadCanvasBox.addEventListener('pointercancel', endCadDrag);
+cadCanvasBox.addEventListener('lostpointercapture', endCadDrag);
+
+document.getElementById('cadMoveBtn').onclick = () => cadMoving ? stopCadMove() : startCadMove();
+document.getElementById('cadResetPosBtn').onclick = () => {
+  cadTransform.dx = 0; cadTransform.dy = 0; cadTransform.rot = 0; cadTransform.scale = 1;
+  if (cadAnchor) { const c = map.getCenter(); cadAnchor = { lng: c.lng, lat: c.lat }; }
+  syncCadUI(); renderCad(); cadStatusUpdate(); scheduleProjectSave();
+};
+document.getElementById('cadRot').addEventListener('input', e => {
+  cadTransform.rot = +e.target.value || 0;
+  document.getElementById('cadRotVal').textContent = cadTransform.rot + '°';
+  renderCad();
+  scheduleProjectSave();
+});
+
+// --- измерения по карте (координаты WGS84) ---
+let measurePts = [];        // [lng, lat]
+let measureMode = false;
+let measureKind = 'line';   // line / poly
+let measureSourceAdded = false;
+const measureResultEl = document.getElementById('measureResult');
+const R_EARTH = 6371008.8;
+
+function geoDistance(a, b) {
+  const rad = Math.PI / 180;
+  const p1 = a[1] * rad, p2 = b[1] * rad;
+  const dp = p2 - p1, dl = (b[0] - a[0]) * rad;
+  const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
+  return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function geoArea(ring) {
+  if (ring.length < 3) return 0;
+  let sum = 0;
+  const rad = Math.PI / 180;
+  for (let i = 0; i < ring.length; i++) {
+    const prev = ring[(i - 1 + ring.length) % ring.length];
+    const next = ring[(i + 1) % ring.length];
+    sum += (next[0] - prev[0]) * rad * Math.sin(ring[i][1] * rad);
+  }
+  return Math.abs(sum) * R_EARTH * R_EARTH / 2;
+}
+function fmtDist(m) {
+  return Math.round(m).toLocaleString('ru-RU') + ' м (' + (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' км)';
+}
+function fmtArea(m2) {
+  return Math.round(m2).toLocaleString('ru-RU') + ' м² (' + (m2 / 10000).toFixed(2) + ' га)';
+}
+function ensureMeasureLayer() {
+  if (measureSourceAdded || !map.isStyleLoaded()) return;
+  map.addSource('measure-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  const firstSymbol = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
+  map.addLayer({
+    id: 'measure-line', type: 'line', source: 'measure-src',
+    filter: ['==', ['geometry-type'], 'LineString'],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': '#0a7cff', 'line-width': 2.5, 'line-dasharray': [2, 1] }
+  }, firstSymbol);
+  map.addLayer({
+    id: 'measure-pts', type: 'circle', source: 'measure-src',
+    filter: ['==', ['geometry-type'], 'Point'],
+    paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-color': '#0a7cff', 'circle-stroke-width': 2 }
+  }, firstSymbol);
+  measureSourceAdded = true;
+}
+function updateMeasure() {
+  ensureMeasureLayer();
+  if (!measureSourceAdded) return;
+  const features = [];
+  if (measurePts.length > 1) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: measurePts } });
+  for (const p of measurePts) features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
+  map.getSource('measure-src').setData({ type: 'FeatureCollection', features });
+  let sum = 0;
+  for (let i = 1; i < measurePts.length; i++) sum += geoDistance(measurePts[i - 1], measurePts[i]);
+  if (measurePts.length < 2) {
+    measureResultEl.textContent = 'Кликните ещё точку на карте…';
+  } else if (measureKind === 'line') {
+    measureResultEl.textContent = 'Расстояние: ' + fmtDist(sum);
+  } else {
+    const per = sum + (measurePts.length > 2 ? geoDistance(measurePts[measurePts.length - 1], measurePts[0]) : 0);
+    measureResultEl.textContent = 'Расстояние по отрезкам: ' + fmtDist(sum) + '\nПериметр: ' + fmtDist(per) +
+      (measurePts.length > 2 ? '\nПлощадь: ' + fmtArea(geoArea(measurePts)) : '\nДля площади нужно 3 точки');
+  }
+}
+function startMeasure() {
+  stopModes();
+  stopLabelPlacement();
+  stopCalibPick();
+  measureMode = true;
+  document.body.classList.add('measuring');
+  document.getElementById('measureBtn').classList.add('on');
+  document.getElementById('modeHint').textContent = 'Кликайте точки на карте. Двойной клик или Esc — завершить';
+  map.doubleClickZoom.disable();
+  ensureMeasureLayer();
+  updateMeasure();
+}
+function stopMeasure() {
+  if (!measureMode) return;
+  measureMode = false;
+  document.body.classList.remove('measuring');
+  document.getElementById('measureBtn').classList.remove('on');
+  map.doubleClickZoom.enable();
+}
+function clearMeasure() {
+  measurePts = [];
+  updateMeasure();
+  if (!measureMode) measureResultEl.textContent = 'Измерение по карте (WGS84). Режим «Линия»: кликайте точки на карте. Двойной клик или Esc — завершить.';
+}
+document.getElementById('measureBtn').onclick = () => measureMode ? stopMeasure() : startMeasure();
+document.getElementById('measureResetBtn').onclick = clearMeasure;
+document.getElementById('measureModeSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-v]');
+  if (!b) return;
+  segSet(document.getElementById('measureModeSeg'), b.dataset.v);
+  measureKind = b.dataset.v;
+  updateMeasure();
+});
 
 function cadStatusUpdate() {
   if (!cadLines.length) {
@@ -1281,7 +1525,11 @@ function cadStatusUpdate() {
     return;
   }
   if (cadCalib.length < 2) {
-    setCadStatus('Линий: ' + cadLines.length + '. Нужна привязка по 2 точкам — нажмите «🎯 Привязка».');
+    if (cadAnchor) {
+      setCadStatus('Линий: ' + cadLines.length + ' · в центре карты. Тяните мышью, крутите ползунок «Поворот».');
+    } else {
+      setCadStatus('Линий: ' + cadLines.length + '. Нужна привязка по 2 точкам — нажмите «🎯 Привязка».');
+    }
     return;
   }
   const F = similarity();
@@ -1346,12 +1594,28 @@ function importCadText(text, geographic, append) {
   if (!append) { cadLines = []; cadHidden.clear(); }
   for (const l of polys) cadLines.push({ layer: l.layer || '', closed: !!l.closed, pts: l.pts });
   cadGeographic = geographic;
+  if (!append) {
+    cadTransform.dx = 0; cadTransform.dy = 0; cadTransform.rot = 0; cadTransform.scale = 1;
+    cadAnchor = null;
+  }
+  const needAnchor = !geographic && cadCalib.length < 2;
+  if (needAnchor && !append) {
+    // чертёж без привязки ставим в центр текущего вида: 1 единица = 1 метр
+    const c = map.getCenter();
+    cadAnchor = { lng: c.lng, lat: c.lat };
+    if (!cadOffsetFromFile) {
+      // старый формат: координаты абсолютные — сначала переносим их к нулю
+      const cc = cadCenter();
+      cadTransform.dx = -cc[0]; cadTransform.dy = -cc[1];
+    }
+  }
+  syncCadUI();
   renderCadLayerList();
   renderCad();
   cadStatusUpdate();
   scheduleProjectSave();
-  if (!geographic && cadCalib.length < 2) setTimeout(openCalib, 120);
-  else if (!append) setTimeout(fitCad, 150);
+  if (needAnchor && !cadOffsetFromFile) setTimeout(openCalib, 120); // старый формат — как раньше
+  else if (!append && (geographic || cadCalib.length >= 2 || cadOffsetFromFile)) setTimeout(fitCad, 150);
   return { ok: true, lines: polys.length };
 }
 
@@ -1698,33 +1962,12 @@ document.getElementById('labelFont').addEventListener('input', e => {
 document.getElementById('labelText').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); startLabelPlacement(); }
 });
-// клавиши для выбранной подписи: +/- размер, [/] поворот
-window.addEventListener('keydown', e => {
-  if (!selectedLabel) return;
-  const tag = ((e.target && e.target.tagName) || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
-  if (e.key === 'Delete' || e.key === 'Backspace') {
-    e.preventDefault();
-    if (confirm('Удалить подпись «' + selectedLabel.text + '»?')) removeLabel(selectedLabel);
+map.on('click', e => {
+  if (measureMode) {
+    measurePts.push([e.lngLat.lng, e.lngLat.lat]);
+    updateMeasure();
     return;
   }
-  let handled = true;
-  if (e.key === '+' || e.key === '=') selectedLabel.size = Math.min(LABEL_MAX, selectedLabel.size + 2);
-  else if (e.key === '-' || e.key === '_') selectedLabel.size = Math.max(LABEL_MIN, selectedLabel.size - 2);
-  else if (e.code === 'BracketLeft') selectedLabel.rot -= 5;
-  else if (e.code === 'BracketRight') selectedLabel.rot += 5;
-  else handled = false;
-  if (!handled) return;
-  e.preventDefault();
-  while (selectedLabel.rot <= -180) selectedLabel.rot += 360;
-  while (selectedLabel.rot > 180) selectedLabel.rot -= 360;
-  applyLabelVisual(selectedLabel);
-  document.getElementById('labelFont').value = Math.round(selectedLabel.size);
-  document.getElementById('labelFontVal').textContent = Math.round(selectedLabel.size) + ' px';
-  scheduleProjectSave();
-});
-
-map.on('click', e => {
   if (cadPendingCalib) {
     cadCalib.push({ x: cadPendingCalib.x, y: cadPendingCalib.y, lon: e.lngLat.lng, lat: e.lngLat.lat });
     stopCalibPick();
@@ -1751,14 +1994,14 @@ map.on('click', e => {
   document.getElementById('labelText').value = '';
   stopLabelPlacement();
 });
-
-window.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (cadPendingCalib) { stopCalibPick(); calibDialog.hidden = false; return; }
-  if (labelPlacement) stopLabelPlacement();
-  if (!pasteDialog.hidden) closePasteDialog();
-  if (!calibDialog.hidden) closeCalib();
-  deselectLabel();
+map.on('dblclick', e => {
+  if (!measureMode) return;
+  // второй клик двойного щелчка уже добавил точку — убираем дубль
+  if (measurePts.length > 1) {
+    const a = measurePts[measurePts.length - 1], b = measurePts[measurePts.length - 2];
+    if (geoDistance(a, b) < 1) measurePts.pop();
+  }
+  stopMeasure();
 });
 
 // ===================== ПРОЕКТ =====================
@@ -1771,7 +2014,9 @@ function buildProject() {
       width: cadWidth,
       scale: cadScale,
       hidden: [...cadHidden],
-      lines: cadLines
+      lines: cadLines,
+      transform: { ...cadTransform },
+      anchor: cadAnchor
     },
     calib: cadCalib,
     labels: labelItems.map(l => ({ text: l.text, lon: l.lon, lat: l.lat, size: l.size, rot: l.rot })),
@@ -1793,6 +2038,8 @@ function syncCadUI() {
   document.getElementById('cadWidthVal').textContent = cadWidth.toFixed(1) + ' px';
   document.getElementById('cadScale').value = cadScale;
   document.getElementById('cadScaleVal').textContent = Math.round(cadScale * 100) + '%';
+  document.getElementById('cadRot').value = Math.round(cadTransform.rot);
+  document.getElementById('cadRotVal').textContent = Math.round(cadTransform.rot) + '°';
   document.getElementById('labelFont').value = customLabelSize;
   document.getElementById('labelFontVal').textContent = customLabelSize + ' px';
 }
@@ -1806,6 +2053,13 @@ function applyProject(o, setView) {
     cadWidth = +o.cad.width || 1.5;
     cadScale = +o.cad.scale || 1;
     cadHidden = new Set(Array.isArray(o.cad.hidden) ? o.cad.hidden : []);
+    const tr = o.cad.transform || {};
+    cadTransform.dx = Number.isFinite(+tr.dx) ? +tr.dx : 0;
+    cadTransform.dy = Number.isFinite(+tr.dy) ? +tr.dy : 0;
+    cadTransform.rot = Number.isFinite(+tr.rot) ? +tr.rot : 0;
+    cadTransform.scale = Number.isFinite(+tr.scale) && +tr.scale > 0 ? +tr.scale : 1;
+    const a = o.cad.anchor;
+    cadAnchor = a && Number.isFinite(+a.lng) && Number.isFinite(+a.lat) ? { lng: +a.lng, lat: +a.lat } : null;
   }
   if (Array.isArray(o.calib)) cadCalib = o.calib.filter(c => c && Number.isFinite(+c.x) && Number.isFinite(+c.y) && Number.isFinite(+c.lon) && Number.isFinite(+c.lat));
   if (+o.labelSize) customLabelSize = Math.max(LABEL_MIN, Math.min(LABEL_MAX, +o.labelSize));
@@ -1868,7 +2122,8 @@ const LISP_TEXT = `;;; karta-export.lsp
 ;;; Команды:
 ;;;   KARTA  — выбрать объекты и скопировать данные в буфер обмена
 ;;;   KARTAF — выбрать объекты и сохранить CSV-файл
-;;; Формат: #KARTA 1 ; строки PL;слой;замкнута;x;y;x;y;...
+;;; Формат: #KARTA 2 OFFSET cx cy ; строки PL;слой;замкнута;x;y;x;y;... (точки относительно центра выборки)
+;;; Старый формат #KARTA 1 (абсолютные координаты) тоже поддерживается.
 (vl-load-com)
 
 (defun karta:num (v)
@@ -1900,12 +2155,28 @@ const LISP_TEXT = `;;; karta-export.lsp
   )
 )
 
-(defun karta:write (ss path / i e ed layer closed pts line fp)
+(defun karta:write (ss path / i e ed layer closed pts line fp allpts p xmin xmax ymin ymax cx cy)
+  ;; сначала собираем все точки выборки, чтобы вычислить её центр
+  (setq allpts nil i 0)
+  (while (< i (sslength ss))
+    (foreach p (karta:curve-points (ssname ss i))
+      (setq allpts (cons p allpts))
+      (if (or (null xmin) (< (car p) xmin)) (setq xmin (car p)))
+      (if (or (null xmax) (> (car p) xmax)) (setq xmax (car p)))
+      (if (or (null ymin) (< (cadr p) ymin)) (setq ymin (cadr p)))
+      (if (or (null ymax) (> (cadr p) ymax)) (setq ymax (cadr p)))
+    )
+    (setq i (1+ i))
+  )
+  (if allpts
+    (setq cx (/ (+ xmin xmax) 2.0) cy (/ (+ ymin ymax) 2.0))
+    (setq cx 0.0 cy 0.0)
+  )
   (setq fp (open path "w"))
   (if (null fp)
     (progn (princ "\\nНе удалось открыть файл.") nil)
     (progn
-      (write-line "#KARTA 1" fp)
+      (write-line (strcat "#KARTA 2 OFFSET " (karta:num cx) " " (karta:num cy)) fp)
       (setq i 0)
       (while (< i (sslength ss))
         (setq e (ssname ss i)
@@ -1918,8 +2189,9 @@ const LISP_TEXT = `;;; karta-export.lsp
         (if (and pts (> (length pts) 1))
           (progn
             (setq line (strcat "PL;" (if layer layer "") ";" (if closed "1" "0")))
+            ;; точки пишем относительно центра выборки — чертёж сразу встаёт в центр карты
             (foreach p pts
-              (setq line (strcat line ";" (karta:num (car p)) ";" (karta:num (cadr p))))
+              (setq line (strcat line ";" (karta:num (- (car p) cx)) ";" (karta:num (- (cadr p) cy))))
             )
             (write-line line fp)
           )
@@ -2027,6 +2299,185 @@ function drawOverlays(ctx, W, H, kk, crop) {
   ctx.fillStyle = dark ? '#fff' : '#000';
   ctx.fillText(title, 30 * k, 45 * k);
 }
+
+// --- векторный экспорт: геометрия в координатах текущего вида карты ---
+const vectorMeasure = document.createElement('canvas').getContext('2d');
+function vectorTextWidth(text, size, bold) {
+  vectorMeasure.font = (bold ? 'bold ' : '600 ') + Math.round(size) + 'px Arial';
+  return vectorMeasure.measureText(text).width;
+}
+function collectVectorGeometry() {
+  const F = cadGeographic ? null : similarity();
+  const center = cadCenter();
+  const items = [], raw = [];
+  const put = (x, y) => { raw.push([x, y]); return [x, y]; };
+  for (const l of cadLines) {
+    if (cadHidden.has(l.layer || '(без слоя)')) continue;
+    const pts = [];
+    for (const p of l.pts) {
+      const pr = map.project(cadToGeo(p[0], p[1], F, center));
+      pts.push(put(pr.x, pr.y));
+    }
+    if (pts.length > 1) {
+      if (l.closed) pts.push(pts[0]);
+      items.push({ t: 'line', pts, closed: !!l.closed });
+    }
+  }
+  for (const l of labelItems) {
+    const pr = map.project([l.lon, l.lat]);
+    const size = Number.isFinite(l.size) ? l.size : customLabelSize;
+    const w = vectorTextWidth(l.text, size, true);
+    const r = Math.hypot(w / 2, size / 2) + size;
+    put(pr.x - r, pr.y - r); put(pr.x + r, pr.y + r);
+    items.push({ t: 'label', x: pr.x, y: pr.y, text: l.text, size, rot: l.rot || 0 });
+  }
+  const title = document.getElementById('title').value.trim();
+  let titleBox = null;
+  if (title) {
+    const w = vectorTextWidth(title, 26, true) + 28;
+    titleBox = { x: 16, y: 16, w: w, h: 42, text: title };
+    put(16, 16); put(16 + w, 58);
+  }
+  if (!raw.length) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of raw) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+  }
+  x0 -= 20; y0 -= 20; x1 += 20; y1 += 20;
+  const shift = p => [p[0] - x0, p[1] - y0];
+  for (const it of items) {
+    if (it.t === 'line') it.pts = it.pts.map(shift);
+    else { const q = shift([it.x, it.y]); it.x = q[0]; it.y = q[1]; }
+  }
+  if (titleBox) { const q = shift([titleBox.x, titleBox.y]); titleBox.x = q[0]; titleBox.y = q[1]; }
+  return { items, titleBox, width: Math.max(1, x1 - x0), height: Math.max(1, y1 - y0) };
+}
+function xmlEscape(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function buildSvg() {
+  const g = collectVectorGeometry();
+  if (!g) throw new Error('Нечего экспортировать: нет линий, подписей и заголовка');
+  const dark = document.body.classList.contains('dark');
+  const W = Math.ceil(g.width), H = Math.ceil(g.height);
+  const ink = dark ? '#ffffff' : '#111111';
+  let s = '<svg xmlns="http://www.w3.org/2000/svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">';
+  s += '<rect width="' + W + '" height="' + H + '" fill="' + (dark ? '#141416' : '#ffffff') + '"/>';
+  for (const it of g.items) {
+    if (it.t === 'line') {
+      const pts = it.pts.map(p => p[0].toFixed(2) + ',' + p[1].toFixed(2)).join(' ');
+      s += '<polyline points="' + pts + '" fill="none" stroke="' + ink + '" stroke-width="' + cadWidth + '" stroke-linejoin="round" stroke-linecap="round"/>';
+    } else {
+      const size = Math.round(it.size);
+      const x = it.x.toFixed(2), y = it.y.toFixed(2);
+      s += '<text x="' + x + '" y="' + y + '" font-family="Arial" font-weight="600" font-size="' + size + '" text-anchor="middle" dominant-baseline="central" transform="rotate(' + it.rot + ' ' + x + ' ' + y + ')" fill="' + (dark ? '#ffffff' : '#000000') + '" stroke="' + (dark ? '#000000' : '#ffffff') + '" stroke-width="' + Math.max(2, size * 0.28).toFixed(1) + '" paint-order="stroke">' + xmlEscape(it.text) + '</text>';
+    }
+  }
+  if (g.titleBox) {
+    const b = g.titleBox;
+    s += '<rect x="' + b.x.toFixed(2) + '" y="' + b.y.toFixed(2) + '" width="' + b.w.toFixed(2) + '" height="' + b.h + '" fill="' + (dark ? '#141416' : '#ffffff') + '" fill-opacity="0.92" stroke="' + ink + '"/>';
+    s += '<text x="' + (b.x + 14).toFixed(2) + '" y="' + (b.y + 29).toFixed(2) + '" font-family="Arial" font-weight="bold" font-size="26" fill="' + ink + '">' + xmlEscape(b.text) + '</text>';
+  }
+  return s + '</svg>';
+}
+
+// подписи и заголовок в PDF идут растром (кириллица), линии — векторные команды
+function drawVectorOverlay(ctx, g) {
+  const dark = document.body.classList.contains('dark');
+  ctx.save();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (const it of g.items) if (it.t === 'label') {
+    ctx.save();
+    ctx.translate(it.x, it.y);
+    if (it.rot) ctx.rotate(it.rot * Math.PI / 180);
+    const size = Math.round(it.size);
+    ctx.font = '600 ' + size + 'px Arial';
+    ctx.strokeStyle = dark ? '#000' : '#fff';
+    ctx.lineWidth = Math.max(2, size * 0.28);
+    ctx.strokeText(it.text, 0, 0);
+    ctx.fillStyle = dark ? '#fff' : '#000';
+    ctx.fillText(it.text, 0, 0);
+    ctx.restore();
+  }
+  if (g.titleBox) {
+    const b = g.titleBox;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = dark ? 'rgba(20,20,22,0.92)' : 'rgba(255,255,255,0.92)';
+    ctx.fillRect(b.x, b.y, b.w, b.h);
+    ctx.strokeStyle = dark ? '#fff' : '#000'; ctx.lineWidth = 1;
+    ctx.strokeRect(b.x, b.y, b.w, b.h);
+    ctx.font = 'bold 26px Arial'; ctx.fillStyle = dark ? '#fff' : '#000';
+    ctx.fillText(b.text, b.x + 14, b.y + 29);
+  }
+  ctx.restore();
+}
+function buildPdf() {
+  const g = collectVectorGeometry();
+  if (!g) throw new Error('Нечего экспортировать: нет линий, подписей и заголовка');
+  const W = Math.ceil(g.width), H = Math.ceil(g.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = W; canvas.height = H;
+  drawVectorOverlay(canvas.getContext('2d'), g);
+  const px = canvas.getContext('2d').getImageData(0, 0, W, H).data;
+  const rgb = new Uint8Array(W * H * 3), mask = new Uint8Array(W * H);
+  for (let i = 0, j = 0, k = 0; i < px.length; i += 4, j += 3, k++) {
+    rgb[j] = px[i]; rgb[j + 1] = px[i + 1]; rgb[j + 2] = px[i + 2]; mask[k] = px[i + 3];
+  }
+  const dark = document.body.classList.contains('dark');
+  const enc = new TextEncoder();
+  const chunks = [];
+  let len = 0;
+  const put = s => { const b = enc.encode(s); chunks.push(b); len += b.length; };
+  const putBytes = b => { chunks.push(b); len += b.length; };
+  const offsets = [0];
+  put('%PDF-1.4\n');
+  let content = dark ? '0.078 0.078 0.086 rg\n' : '1 1 1 rg\n';
+  content += '0 0 ' + W + ' ' + H + ' re f\n';
+  content += 'q\n' + (dark ? '1 1 1 RG\n' : '0.067 0.067 0.067 RG\n') + cadWidth.toFixed(2) + ' w\n';
+  for (const it of g.items) if (it.t === 'line') {
+    content += it.pts.map((p, i) => (i ? 'l' : 'm') + ' ' + p[0].toFixed(2) + ' ' + (H - p[1]).toFixed(2)).join('\n') + '\n';
+    if (it.closed) content += 'h\n';
+    content += 'S\n';
+  }
+  content += 'Q\nq\n' + W + ' 0 0 ' + H + ' 0 0 cm\n/Im1 Do\nQ\n';
+  function object(n, str, bytes, tail) {
+    offsets[n] = len;
+    put(n + ' 0 obj\n' + str);
+    if (bytes) putBytes(bytes);
+    put('\nendobj\n' + (tail || ''));
+  }
+  object(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  object(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  object(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' + W + ' ' + H + '] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>');
+  object(4, '<< /Length ' + enc.encode(content).length + ' >>\nstream\n', enc.encode(content));
+  object(5, '<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /SMask 6 0 R /Length ' + rgb.length + ' >>\nstream\n', rgb);
+  object(6, '<< /Type /XObject /Subtype /Image /Width ' + W + ' /Height ' + H + ' /ColorSpace /DeviceGray /BitsPerComponent 8 /Length ' + mask.length + ' >>\nstream\n', mask);
+  const xref = len;
+  let table = 'xref\n0 7\n0000000000 65535 f \n';
+  for (let i = 1; i <= 6; i++) table += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  put(table + 'trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n' + xref + '\n%%EOF\n');
+  return new Blob(chunks, { type: 'application/pdf' });
+}
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.download = name; a.href = url; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function vectorName(ext) { return stampName('ситуативка_').replace(/\.png$/, '') + '.' + ext; }
+document.getElementById('svgBtn').onclick = () => {
+  try {
+    saveBlob(new Blob([buildSvg()], { type: 'image/svg+xml;charset=utf-8' }), vectorName('svg'));
+    setStatus('Сохранено: SVG (вектор)', 'ok');
+  } catch (e) { setStatus('Ошибка SVG: ' + e.message, 'err'); }
+};
+document.getElementById('pdfBtn').onclick = () => {
+  try {
+    saveBlob(buildPdf(), vectorName('pdf'));
+    setStatus('Сохранено: PDF (линии векторные)', 'ok');
+  } catch (e) { setStatus('Ошибка PDF: ' + e.message, 'err'); }
+};
 
 // перенос фрагмента канваса карты с ч/б-обработкой (тема учитывается); dw/dh — размер на выходе
 function blitProcessed(ctx, src, sx, sy, sw, sh, dw, dh) {
@@ -2168,6 +2619,8 @@ updateFrameUI();
 
 function stopModes() {
   document.body.classList.remove('snipping', 'framing');
+  stopCadMove();
+  stopMeasure();
   snip = null;
   snipRect.style.display = 'none';
 }
@@ -2186,8 +2639,53 @@ function startFrame() {
 document.getElementById('snipBtn').onclick = () => isSnipping() ? stopModes() : startSnip();
 document.getElementById('frameBtn').onclick = () => isFraming() ? stopModes() : startFrame();
 document.getElementById('snipCancel').onclick = stopModes;
-window.addEventListener('keydown', e => { if (e.key === 'Escape') stopModes(); });
 snipOverlay.addEventListener('contextmenu', e => e.preventDefault());
+
+// --- все горячие клавиши собраны здесь: S — скриншот, F — кадр, M — измерение, Esc — выход ---
+// в полях ввода глобальные клавиши не срабатывают, чтобы не мешать набору текста
+window.addEventListener('keydown', e => {
+  const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+  const inField = tag === 'input' || tag === 'textarea' || tag === 'select' ||
+    !!(e.target && e.target.isContentEditable);
+
+  if (e.key === 'Escape') {
+    if (cadPendingCalib) { stopCalibPick(); calibDialog.hidden = false; return; }
+    stopModes();
+    if (labelPlacement) stopLabelPlacement();
+    if (!pasteDialog.hidden) closePasteDialog();
+    if (!calibDialog.hidden) closeCalib();
+    deselectLabel();
+    return;
+  }
+  if (inField || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+
+  const k = e.key.toLowerCase();
+  if (k === 's') { e.preventDefault(); document.getElementById('shotBtn').click(); return; }
+  if (k === 'f') { e.preventDefault(); document.getElementById('frameBtn').click(); return; }
+  if (k === 'm') { e.preventDefault(); document.getElementById('measureBtn').click(); return; }
+
+  // клавиши для выбранной подписи: +/- размер, [/] поворот, Delete — удалить
+  if (!selectedLabel) return;
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    if (confirm('Удалить подпись «' + selectedLabel.text + '»?')) removeLabel(selectedLabel);
+    return;
+  }
+  let handled = true;
+  if (e.key === '+' || e.key === '=') selectedLabel.size = Math.min(LABEL_MAX, selectedLabel.size + 2);
+  else if (e.key === '-' || e.key === '_') selectedLabel.size = Math.max(LABEL_MIN, selectedLabel.size - 2);
+  else if (e.code === 'BracketLeft') selectedLabel.rot -= 5;
+  else if (e.code === 'BracketRight') selectedLabel.rot += 5;
+  else handled = false;
+  if (!handled) return;
+  e.preventDefault();
+  while (selectedLabel.rot <= -180) selectedLabel.rot += 360;
+  while (selectedLabel.rot > 180) selectedLabel.rot -= 360;
+  applyLabelVisual(selectedLabel);
+  document.getElementById('labelFont').value = Math.round(selectedLabel.size);
+  document.getElementById('labelFontVal').textContent = Math.round(selectedLabel.size) + ' px';
+  scheduleProjectSave();
+});
 
 snipOverlay.addEventListener('pointerdown', e => {
   if (!e.isPrimary) return;

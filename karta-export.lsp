@@ -3,7 +3,8 @@
 ;;; Команды:
 ;;;   KARTA  — выбрать объекты и скопировать данные в буфер обмена
 ;;;   KARTAF — выбрать объекты и сохранить CSV-файл
-;;; Формат: #KARTA 1 ; строки PL;слой;замкнута;x;y;x;y;...
+;;; Формат: #KARTA 2 OFFSET cx cy ; строки PL;слой;замкнута;x;y;x;y;... (точки относительно центра выборки)
+;;; Старый формат #KARTA 1 (абсолютные координаты) тоже поддерживается.
 (vl-load-com)
 
 (defun karta:num (v)
@@ -35,12 +36,28 @@
   )
 )
 
-(defun karta:write (ss path / i e ed layer closed pts line fp)
+(defun karta:write (ss path / i e ed layer closed pts line fp allpts p xmin xmax ymin ymax cx cy)
+  ;; сначала собираем все точки выборки, чтобы вычислить её центр
+  (setq allpts nil i 0)
+  (while (< i (sslength ss))
+    (foreach p (karta:curve-points (ssname ss i))
+      (setq allpts (cons p allpts))
+      (if (or (null xmin) (< (car p) xmin)) (setq xmin (car p)))
+      (if (or (null xmax) (> (car p) xmax)) (setq xmax (car p)))
+      (if (or (null ymin) (< (cadr p) ymin)) (setq ymin (cadr p)))
+      (if (or (null ymax) (> (cadr p) ymax)) (setq ymax (cadr p)))
+    )
+    (setq i (1+ i))
+  )
+  (if allpts
+    (setq cx (/ (+ xmin xmax) 2.0) cy (/ (+ ymin ymax) 2.0))
+    (setq cx 0.0 cy 0.0)
+  )
   (setq fp (open path "w"))
   (if (null fp)
     (progn (princ "\nНе удалось открыть файл.") nil)
     (progn
-      (write-line "#KARTA 1" fp)
+      (write-line (strcat "#KARTA 2 OFFSET " (karta:num cx) " " (karta:num cy)) fp)
       (setq i 0)
       (while (< i (sslength ss))
         (setq e (ssname ss i)
@@ -53,8 +70,9 @@
         (if (and pts (> (length pts) 1))
           (progn
             (setq line (strcat "PL;" (if layer layer "") ";" (if closed "1" "0")))
+            ;; точки пишем относительно центра выборки — чертёж сразу встаёт в центр карты
             (foreach p pts
-              (setq line (strcat line ";" (karta:num (car p)) ";" (karta:num (cadr p))))
+              (setq line (strcat line ";" (karta:num (- (car p) cx)) ";" (karta:num (- (cadr p) cy))))
             )
             (write-line line fp)
           )
