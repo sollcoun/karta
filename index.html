@@ -1034,7 +1034,6 @@ function parseKarta(text) {
     if (pts.length > 1) polys.push({ layer, closed, pts });
   }
   cadOffsetFromFile = polys.length ? offset : null;
-  if (offset) polys.offset = offset;
   return polys;
 }
 
