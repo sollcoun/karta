@@ -11,33 +11,37 @@
 <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js" integrity="sha384-SYKAG6cglRMN0RVvhNeBY0r3FYKNOJtznwA0v7B5Vp9tr31xAHsZC0DqkQ/pZDmj" crossorigin="anonymous"></script>
 <style>
   :root {
-    --accent: #0a7cff;
-    --accent-hover: #0068d6;
-    --accent-soft: rgba(10, 124, 255, 0.13);
-    --bg-field: #f2f3f5;
+    --accent: #2563eb;
+    --accent-hover: #1d4fd0;
+    --accent-soft: rgba(37, 99, 235, 0.12);
+    --bg-field: #f4f5f7;
     --bg-elev: #ffffff;
-    --text: #1c1c1e;
-    --text-secondary: #5c6067;
-    --text-tertiary: #8b9099;
-    --panel-bg: rgba(255, 255, 255, 0.84);
-    --border: rgba(15, 23, 42, 0.09);
-    --border-strong: rgba(15, 23, 42, 0.16);
-    --hover: #e9ebef;
+    --text: #16181d;
+    --text-secondary: #5b616e;
+    --text-tertiary: #8a909c;
+    --panel-bg: rgba(255, 255, 255, 0.9);
+    --border: rgba(16, 24, 40, 0.08);
+    --border-strong: rgba(16, 24, 40, 0.14);
+    --hover: #eceef2;
     --seg-on: #ffffff;
-    --ok: #1a9d52;
-    --err: #d92d20;
+    --ok: #15803d;
+    --err: #dc2626;
+    --radius: 12px;
+    --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.06);
+    --shadow-md: 0 8px 24px rgba(16, 24, 40, 0.10);
   }
   body.dark {
-    --bg-field: #2c2c2e;
-    --bg-elev: #1c1c1e;
-    --text: #f2f2f7;
-    --text-secondary: #a6a6ad;
-    --text-tertiary: #7f7f86;
-    --panel-bg: rgba(28, 28, 30, 0.86);
-    --border: rgba(255, 255, 255, 0.12);
-    --border-strong: rgba(255, 255, 255, 0.2);
-    --hover: #3a3a3c;
-    --seg-on: #5a5a5e;
+    --bg-field: #23252b;
+    --bg-elev: #17181c;
+    --text: #eef0f4;
+    --text-secondary: #a3a9b5;
+    --text-tertiary: #7a808c;
+    --panel-bg: rgba(23, 24, 28, 0.9);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --hover: #2c2f36;
+    --seg-on: #3a3d46;
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.45);
   }
   html, body {
     margin: 0; padding: 0; height: 100%;
@@ -60,8 +64,8 @@
     background: var(--panel-bg);
     -webkit-backdrop-filter: blur(22px) saturate(1.5);
     backdrop-filter: blur(22px) saturate(1.5);
-    border: 1px solid var(--border); border-radius: 20px;
-    box-shadow: 0 14px 48px rgba(15, 23, 42, 0.18);
+    border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: var(--shadow-md);
     z-index: 10; box-sizing: border-box; overflow: hidden;
   }
   #panel::before { content: ""; display: none; }
@@ -80,16 +84,16 @@
   .tabs {
     flex: 0 0 auto;
     display: flex; gap: 3px;
-    margin: 0 12px 8px; padding: 4px;
-    background: rgba(120, 120, 128, 0.14); border-radius: 12px;
+    margin: 0 12px 8px; padding: 3px;
+    background: var(--hover); border-radius: 10px;
   }
   .tab {
-    flex: 1; width: auto; padding: 8px 4px;
+    flex: 1; width: auto; padding: 7px 4px;
     font-size: 13px; font-weight: 600;
-    background: transparent; border-radius: 9px; color: var(--text-secondary);
+    background: transparent; border-radius: 8px; color: var(--text-secondary);
   }
   .tab:hover { background: transparent; color: var(--text); }
-  .tab.on { background: var(--seg-on); color: var(--text); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14); }
+  .tab.on { background: var(--seg-on); color: var(--text); box-shadow: var(--shadow-sm); }
 
   .panel-body {
     flex: 1 1 auto; overflow-y: auto; padding: 0 16px 16px;
@@ -114,7 +118,7 @@
   input[type=text], input[type=search] {
     width: 100%; box-sizing: border-box; padding: 10px 12px; font-size: 13px;
     font-family: inherit; color: var(--text);
-    background: var(--bg-field); border: 1.5px solid transparent; border-radius: 11px;
+    background: var(--bg-field); border: 1px solid transparent; border-radius: 10px;
     outline: none; transition: border-color .15s ease, box-shadow .15s ease;
   }
   input::placeholder { color: var(--text-tertiary); }
@@ -141,12 +145,11 @@
   .search-row { display: flex; gap: 8px; }
 
   #results { font-size: 12px; margin-top: 6px; }
-  #results div {
-    padding: 8px 10px; background: var(--bg-field); border-radius: 8px; margin-bottom: 4px;
-    cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    transition: background .15s ease;
+  #results button {
+    display: block; text-align: left; padding: 8px 10px; margin-bottom: 4px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
-  #results div:hover { background: var(--hover); }
+  #results button:last-child { margin-bottom: 0; }
 
   #cities { display: flex; flex-wrap: wrap; gap: 6px; }
   #cities button { width: auto; padding: 7px 12px; font-size: 12.5px; border-radius: 9px; }
@@ -379,21 +382,116 @@
   .map-label.sel .ml-txt { outline: 1px dashed currentColor; outline-offset: 3px; }
   body.dark .map-label .ml-h { background: #111; border-color: #fff; color: #fff; }
   body.label-transforming, body.label-transforming * { cursor: grabbing !important; }
+
+  /* --- рабочее пространство: действия над картой, настройки в панели --- */
+  #workspace {
+    position: absolute; top: 12px; left: 62px; z-index: 12;
+    width: min(410px, calc(100% - 436px));
+  }
+  #workspace .search-row, .quick-tools, #modeHud {
+    background: var(--bg-elev); border: 1px solid var(--border-strong);
+    border-radius: 12px; box-shadow: var(--shadow-md); padding: 5px;
+  }
+  #workspace .search-row { gap: 5px; }
+  #workspace input { min-width: 0; background: transparent; }
+  #results:not(:empty) {
+    padding: 6px; background: var(--bg-elev); border: 1px solid var(--border-strong);
+    border-radius: 12px; box-shadow: var(--shadow-md); color: var(--text-secondary);
+    max-height: 32vh; overflow: auto;
+  }
+  .quick-tools { display: flex; gap: 4px; width: fit-content; margin-top: 8px; }
+  .quick-tools button { width: auto; background: transparent; }
+  .quick-tools button:hover { background: var(--hover); }
+  .tool-toggle { color: var(--text); }
+  #panel, #togglePanel { background: var(--bg-elev); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .panel-brand { display: flex; align-items: center; gap: 10px; }
+  .brand-mark {
+    flex: 0 0 32px; height: 32px; display: grid; place-items: center;
+    border-radius: 8px; color: var(--accent); background: var(--accent-soft);
+  }
+  .brand-mark svg { width: 18px; height: 18px; }
+  .panel-head h1 { font-size: 17px; }
+  .panel-head p { margin: 2px 0 0; font-size: 12px; color: var(--text-secondary); }
+  .tab.on, .segmented button.on { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  .sec { text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--text); }
+  .hint { color: var(--text-secondary); }
+  .work-section { border-top: 1px solid var(--border); padding-top: 12px; margin: 12px 0; }
+  .work-section > summary { cursor: pointer; font-size: 13px; font-weight: 600; padding: 3px 0; }
+  .work-section[open] > summary { margin-bottom: 10px; }
+  .button-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .mode-on.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+  .export-card { padding: 12px; margin: 12px 0; border: 1px solid var(--border-strong); border-radius: 12px; }
+  .export-card h2 { margin: 0; font-size: 14px; }
+  .export-card p { margin: 6px 0 12px; }
+  #exportResult { margin-top: 12px; }
+  #status:empty { display: none; }
+  .inline input[type=color] { background: var(--bg-field); }
+  body:is(.snipping, .framing, .labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling) #workspace { display: none; }
+  #modeHud, #captureHud {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    z-index: 31; width: max-content; max-width: calc(100% - 24px);
+    box-sizing: border-box; align-items: center; gap: 6px; display: none;
+  }
+  body:is(.labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling) #modeHud,
+  body:is(.snipping, .framing) #captureHud { display: flex; }
+  #modeHint, #snipHint {
+    position: static; transform: none; font-size: 13px; padding: 5px 7px;
+    white-space: normal; overflow: visible; border: none; box-shadow: none;
+    background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none;
+  }
+  #captureHud { background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 12px; padding: 5px; box-shadow: var(--shadow-md); }
+  #modeAction, #snipCancel, #snipSave {
+    position: static; transform: none; width: auto; white-space: nowrap;
+    box-shadow: none; padding: 8px 10px; border-radius: 8px;
+  }
+  #snipCancel { background: var(--bg-field); color: var(--text); }
+  #snipCancel:hover { background: var(--hover); }
+  #snipOverlay { touch-action: none; }
+  body.crop-ready #snipOverlay { cursor: default; }
+  #modeAction .mode-done { display: none; }
+  body.measuring #modeAction .mode-cancel { display: none; }
+  body.measuring #modeAction .mode-done { display: inline; }
+  @media (min-width: 761px) {
+    #modeHud { left: 62px; transform: none; max-width: calc(100% - 436px); }
+  }
+  @media (max-width: 760px) {
+    #workspace { left: 12px; right: 12px; width: auto; }
+    #panel { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-height: 58dvh;
+      border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+    #togglePanel { top: auto; right: 12px; bottom: calc(32px + env(safe-area-inset-bottom)); }
+    .maplibregl-ctrl-top-left { top: 104px; }
+    body:is(.labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling) :is(#panel, #togglePanel) { display: none; }
+  }
 </style>
 </head>
 <body>
 <div id="map"></div>
 
-<div id="snipOverlay">
-  <div id="snipHint">Выделите область мышью или пальцем — сохранится только она. Esc или «Отмена»</div>
+<div id="snipOverlay" aria-hidden="true">
   <div id="snipRect"></div>
   <div id="frame100"></div>
 </div>
 
-<button id="togglePanel">☰ Панель</button>
+<div id="workspace">
+  <div class="search-row" role="search" aria-label="Поиск на карте">
+    <input type="search" id="search" placeholder="Адрес или координаты" aria-label="Адрес или координаты">
+    <button id="searchBtn" type="button">Найти</button>
+  </div>
+  <div id="results" aria-live="polite"></div>
+  <div class="quick-tools" role="group" aria-label="Быстрые инструменты">
+    <button id="quickMeasure" type="button">Измерить</button>
+    <button id="quickLabel" type="button">Подпись</button>
+    <button id="quickCrop" type="button">Кадр PNG</button>
+  </div>
+</div>
+
+<button id="togglePanel" type="button" aria-controls="panel" aria-expanded="false">Инструменты</button>
 <aside id="panel" aria-label="Панель управления">
   <div class="panel-head">
-    <h1>Ситуативка</h1>
+    <div class="panel-brand">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="m3 7 6-4 6 4 6-4v14l-6 4-6-4-6 4zM9 3v14m6-10v14"/></svg></span>
+      <div><h1>Ситуативка</h1><p>Карта для ситуационных схем</p></div>
+    </div>
     <button id="hideBtn" type="button" title="Скрыть панель (на скриншот не попадает)" aria-label="Скрыть панель">✕</button>
   </div>
 
@@ -405,18 +503,6 @@
 
   <div class="panel-body" id="panelBody">
     <section class="tab-panel" id="paneMap" role="tabpanel" aria-labelledby="tabMap">
-      <div class="sec">Поиск</div>
-      <div class="row">
-        <div class="search-row">
-          <input type="search" id="search" placeholder="Город, улица или 54.19, 37.62" aria-label="Поиск по адресу или координатам">
-          <button id="searchBtn" type="button">Найти</button>
-        </div>
-        <div id="results"></div>
-      </div>
-
-      <div class="sec">Города Беларуси</div>
-      <div id="cities"></div>
-
       <div class="sec">Измерения</div>
       <div class="row">
         <div class="segmented" id="measureModeSeg" data-value="line">
@@ -471,55 +557,61 @@
           <div class="inline"><input type="range" id="labelSize" min="0.5" max="3" step="0.1" value="1"></div>
         </div>
       </details>
+      <details class="work-section">
+        <summary>Быстрый переход по Беларуси</summary>
+        <div id="cities"></div>
+      </details>
     </section>
 
     <section class="tab-panel" id="paneCad" role="tabpanel" aria-labelledby="tabCad" hidden>
       <div class="sec">Импорт из AutoCAD</div>
       <div class="row">
         <div class="btn-row">
-          <button id="pasteCadBtn" type="button" class="primary">📋 Вставить</button>
-          <button id="fileCadBtn" type="button">📂 Файл</button>
+          <button id="pasteCadBtn" type="button" class="primary">Вставить из AutoCAD</button>
+          <button id="fileCadBtn" type="button">Открыть файл</button>
         </div>
         <input type="file" id="cadFile" accept=".dxf,.csv,.txt" hidden>
         <div id="cadStatus" class="hint" aria-live="polite">Полилинии, линии, дуги и круги. Координаты можно вставить из буфера.</div>
         <button id="downloadLispBtn" type="button" class="link-btn">⬇ Скачать LISP для AutoCAD</button>
       </div>
 
-      <div class="sec">Вид чертежа</div>
-      <div class="row">
-        <label class="slider-label"><span>Цвет линий</span><span id="cadColorVal" class="val">#111111</span></label>
-        <div class="inline"><input type="color" id="cadColor" value="#111111" aria-label="Цвет линий чертежа"></div>
-        <label class="slider-label" style="margin-top:10px"><span>Ширина линий</span><span id="cadWidthVal" class="val">1.5 px</span></label>
-        <div class="inline"><input type="range" id="cadWidth" min="0.5" max="10" step="0.5" value="1.5"></div>
-        <label class="slider-label" style="margin-top:10px" title="Размер всего чертежа относительно его центра"><span>Размер чертежа</span><span id="cadScaleVal" class="val">100%</span></label>
-        <div class="inline"><input type="range" id="cadScale" min="0.1" max="5" step="0.01" value="1"></div>
-        <div class="btn-row" style="margin-top:8px">
-          <button id="calibBtn" type="button">🎯 Привязка</button>
-          <button id="cadFitBtn" type="button">Показать</button>
-          <button id="cadClearBtn" type="button">Очистить</button>
+      <div id="cadControls" hidden>
+        <div class="sec">Размещение</div>
+        <div class="row">
+          <div class="button-grid">
+            <button id="cadMoveBtn" type="button" class="mode-on">Перетащить</button>
+            <button id="cadFitBtn" type="button">Показать целиком</button>
+          </div>
+          <label for="cadRot" class="slider-label" style="margin-top:10px"><span>Поворот</span><span id="cadRotVal" class="val">0°</span></label>
+          <div class="inline"><input type="range" id="cadRot" min="-180" max="180" step="1" value="0"></div>
+          <label for="cadScale" class="slider-label" style="margin-top:10px"><span>Размер чертежа</span><span id="cadScaleVal" class="val">100%</span></label>
+          <div class="inline"><input type="range" id="cadScale" min="0.1" max="5" step="0.01" value="1"></div>
         </div>
-        <details class="layers" id="cadLayersBox" style="display:none">
+        <details id="cadLayersBox" class="work-section" style="display:none">
           <summary>Слои чертежа</summary>
           <div id="cadLayers"></div>
         </details>
-      </div>
-
-      <div class="sec">Положение чертежа</div>
-      <div class="row">
-        <div class="btn-row">
-          <button id="cadMoveBtn" type="button">✥ Переместить</button>
-          <button id="cadResetPosBtn" type="button">Сбросить положение</button>
-        </div>
-        <div class="btn-row" style="margin-top:8px">
-          <button id="cadMoveRefBtn" type="button">➡️ Перенести</button>
-          <button id="cadScaleRefBtn" type="button">📐 Масштаб</button>
-          <button id="cadAlignBtn" type="button">🔗 ALIGN</button>
-          <button id="cadToolCancelBtn" type="button">✕ Отмена</button>
-        </div>
-        <div class="hint">Как в AutoCAD: «Перенести» — базовая точка и новое место; «Масштаб» — база, конец опорного отрезка и его новое место; «ALIGN» — два конца отрезка на чертеже и те же точки на карте. Щелчок рядом с линией привязывается к ней. Esc — отмена.</div>
-        <label class="slider-label" style="margin-top:10px"><span>Поворот</span><span id="cadRotVal" class="val">0°</span></label>
-        <div class="inline"><input type="range" id="cadRot" min="-180" max="180" step="1" value="0"></div>
-        <div class="hint">Без привязки чертёж встаёт в центр карты: тяните его мышью и крутите ползунок. Esc или повторная кнопка — выход из режима перемещения.</div>
+        <details class="work-section">
+          <summary>Точное размещение</summary>
+          <div class="button-grid">
+            <button id="cadMoveRefBtn" type="button">По базовой точке</button>
+            <button id="cadScaleRefBtn" type="button">По отрезку</button>
+            <button id="cadAlignBtn" type="button">Совместить · ALIGN</button>
+            <button id="calibBtn" type="button">Привязать по X/Y</button>
+          </div>
+          <button id="cadToolCancelBtn" type="button" hidden>Отмена</button>
+          <button id="cadResetPosBtn" type="button" class="link-btn">Сбросить положение</button>
+        </details>
+        <details class="work-section">
+          <summary>Оформление линий</summary>
+          <div class="row">
+            <label for="cadColor" class="slider-label"><span>Цвет линий</span><span id="cadColorVal" class="val">#111111</span></label>
+            <div class="inline"><input type="color" id="cadColor" value="#111111"></div>
+            <label for="cadWidth" class="slider-label" style="margin-top:10px"><span>Толщина</span><span id="cadWidthVal" class="val">1.5 px</span></label>
+            <div class="inline"><input type="range" id="cadWidth" min="0.5" max="10" step="0.5" value="1.5"></div>
+          </div>
+        </details>
+        <button id="cadClearBtn" type="button" class="link-btn">Очистить чертёж</button>
       </div>
 
       <div class="sec">Свои подписи</div>
@@ -547,45 +639,56 @@
     </section>
 
     <section class="tab-panel" id="paneExport" role="tabpanel" aria-labelledby="tabExport" hidden>
-      <div class="sec">Параметры снимка</div>
       <div class="row">
-        <label class="slider-label"><span>Разрешение</span></label>
-        <div class="segmented" id="qualitySeg" data-value="2">
-          <button type="button" data-v="1">1×</button>
-          <button type="button" data-v="2" class="on">2×</button>
-          <button type="button" data-v="3">3×</button>
-          <button type="button" data-v="4">4×</button>
+        <label for="title">Заголовок схемы</label>
+        <input type="text" id="title" placeholder="Необязательно">
+      </div>
+      <section class="export-card" aria-labelledby="pngHeading">
+        <h2 id="pngHeading">Схема с картой · PNG</h2>
+        <p class="hint">Подложка, чертёж и подписи одним изображением.</p>
+        <div class="row">
+          <div class="hint" id="qualityLabel">Разрешение изображения</div>
+          <div class="segmented" id="qualitySeg" data-value="2" role="group" aria-labelledby="qualityLabel">
+            <button type="button" data-v="1">1×</button>
+            <button type="button" data-v="2" class="on">2×</button>
+            <button type="button" data-v="3">3×</button>
+            <button type="button" data-v="4">4×</button>
+          </div>
         </div>
-      </div>
-      <div class="row">
-        <input type="text" id="title" placeholder="Заголовок схемы (необязательно)" aria-label="Заголовок схемы">
-      </div>
-      <div class="row">
-        <label class="slider-label"><span>Размер кадра</span><span id="frameVal" class="val">100 px</span></label>
-        <div class="inline"><input type="range" id="frameSize" min="20" max="800" step="10" value="100"></div>
-        <div class="hint">Квадрат следует за курсором — внутри ровно то, что попадёт на снимок.</div>
-      </div>
-
-      <div class="sec">Сохранение</div>
-      <div class="row">
-        <button id="frameBtn" type="button">⬜ Кадр 100×100</button>
-        <button id="snipBtn" type="button">✂️ Скриншот области</button>
-        <button id="shotBtn" type="button" class="primary">📷 Сохранить скриншот</button>
-        <div class="btn-row" style="margin-top:8px">
-          <button id="svgBtn" type="button">⬇ SVG</button>
-          <button id="pdfBtn" type="button">⬇ PDF</button>
+        <button id="snipBtn" type="button" class="primary">Выделить область</button>
+        <button id="shotBtn" type="button">Сохранить весь вид</button>
+        <details class="work-section">
+          <summary>Квадратный кадр</summary>
+          <label for="frameSize" class="slider-label"><span>Сторона</span><span id="frameVal" class="val">100 px</span></label>
+          <div class="inline"><input type="range" id="frameSize" min="20" max="800" step="10" value="100"></div>
+          <button id="frameBtn" type="button">Кадр 100×100</button>
+        </details>
+      </section>
+      <section class="export-card" aria-labelledby="vectorHeading">
+        <h2 id="vectorHeading">Чертёж без подложки</h2>
+        <p class="hint">Линии векторные. В PDF подписи и заголовок растровые, чтобы сохранить кириллицу.</p>
+        <div class="btn-row">
+          <button id="svgBtn" type="button">Сохранить SVG</button>
+          <button id="pdfBtn" type="button">Сохранить PDF</button>
         </div>
-        <div class="hint">Векторно: линии чертежа, свои подписи и заголовок. Подложка карты не включается; в PDF подписи вставлены растром, чтобы сохранить кириллицу.</div>
+      </section>
+      <div id="exportResult">
         <div id="status" role="status" aria-live="polite"></div>
-        <img id="shotPreview" alt="" title="Последний скриншот — клик откроет полный">
-        <div class="hint">После сохранения здесь появится миниатюра — клик по ней откроет полный снимок.</div>
+        <img id="shotPreview" alt="" title="Открыть последний снимок полностью">
       </div>
     </section>
   </div>
 </aside>
 
-<div id="modeHint"></div>
-<button id="snipCancel" type="button">✕ Отмена</button>
+<div id="modeHud">
+  <div id="modeHint" role="status"></div>
+  <button id="modeAction" type="button"><span class="mode-cancel">Отмена</span><span class="mode-done">Готово</span></button>
+</div>
+<div id="captureHud">
+  <div id="snipHint" role="status"></div>
+  <button id="snipCancel" type="button">Отмена</button>
+  <button id="snipSave" type="button" class="primary" hidden>Сохранить PNG</button>
+</div>
 
 <div class="modal" id="pasteDialog" hidden>
   <div class="modal-card">
@@ -946,7 +1049,8 @@ async function doSearch() {
     box.innerHTML = '';
     if (!res.length) { box.textContent = 'Ничего не найдено'; return; }
     for (const it of res) {
-      const d = document.createElement('div');
+      const d = document.createElement('button');
+      d.type = 'button';
       d.textContent = it.display_name;
       d.title = it.display_name;
       d.onclick = () => {
@@ -1411,9 +1515,14 @@ function startCadTool(kind) {
   stopCalibPick();
   cadTool = { kind: kind, step: 0, pts: [] };
   document.body.classList.add('cad-tooling');
-  document.getElementById('modeHint').textContent = CAD_TOOL_STEPS[kind][0] + '. Esc — отмена';
-  setCadStatus('Шаг 1 из ' + CAD_TOOL_STEPS[kind].length + ': ' + CAD_TOOL_STEPS[kind][0]);
+  showCadToolStep();
   updateCadToolLayer();
+}
+function showCadToolStep() {
+  const steps = CAD_TOOL_STEPS[cadTool.kind];
+  const message = (cadTool.step + 1) + '/' + steps.length + ' · ' + steps[cadTool.step];
+  document.getElementById('modeHint').textContent = message;
+  setCadStatus(message);
 }
 function stopCadTool(restoreStatus) {
   if (!cadTool) return;
@@ -1484,8 +1593,7 @@ function onCadToolClick(e) {
   const steps = CAD_TOOL_STEPS[cadTool.kind];
   if (cadTool.step < steps.length - 1) {
     cadTool.step++;
-    document.getElementById('modeHint').textContent = steps[cadTool.step] + '. Esc — отмена';
-    setCadStatus('Шаг ' + (cadTool.step + 1) + ' из ' + steps.length + ': ' + steps[cadTool.step]);
+    showCadToolStep();
   } else {
     applyCadTool();
     stopCadTool(false); // сохраняем сообщение о результате
@@ -1743,6 +1851,7 @@ function cadStatusUpdate() {
 }
 
 function renderCadLayerList() {
+  document.getElementById('cadControls').hidden = !cadLines.length && !cadCalib.length;
   const box = document.getElementById('cadLayers');
   const wrap = document.getElementById('cadLayersBox');
   box.innerHTML = '';
@@ -2807,13 +2916,11 @@ const snipOverlay = document.getElementById('snipOverlay');
 const snipRect = document.getElementById('snipRect');
 const frame100 = document.getElementById('frame100');
 const snipHint = document.getElementById('snipHint');
-const isTouch = window.matchMedia('(pointer: coarse)').matches;
-const cancelHint = 'Esc или «Отмена»';
 const HINTS = {
-  snip: 'Выделите область мышью или пальцем — сохранится только она. ' + cancelHint,
-  frame: () => 'Квадрат ' + frameSide() + '×' + frameSide() + ' — сохранится то, что в нём. Клик — снять. ' + cancelHint
+  snip: 'Выделите нужную область на карте',
+  frame: () => 'Укажите место для кадра ' + frameSide() + ' × ' + frameSide() + ' px'
 };
-let snip = null; // {x0, y0, x?, y?, w?, h?}
+let snip = null; // начало прямоугольного выделения: {x0, y0}
 
 const isFraming = () => document.body.classList.contains('framing');
 const isSnipping = () => document.body.classList.contains('snipping');
@@ -2839,12 +2946,18 @@ frameSizeEl.addEventListener('input', () => { updateFrameUI(); saveSettings(); }
 window.addEventListener('resize', updateFrameUI);
 updateFrameUI();
 
+const snipSave = document.getElementById('snipSave');
+let pendingCrop = null;
 function stopModes() {
-  document.body.classList.remove('snipping', 'framing');
+  document.body.classList.remove('snipping', 'framing', 'crop-ready');
+  stopLabelPlacement();
+  stopCalibPick();
   stopCadMove();
   stopMeasure();
   stopCadTool();
   snip = null;
+  pendingCrop = null;
+  snipSave.hidden = true;
   snipRect.style.display = 'none';
 }
 function startSnip() {
@@ -2911,10 +3024,11 @@ window.addEventListener('keydown', e => {
 });
 
 snipOverlay.addEventListener('pointerdown', e => {
-  if (!e.isPrimary) return;
+  if (!e.isPrimary || e.button !== 0 || captureBusy || pendingCrop) return;
   try { snipOverlay.setPointerCapture(e.pointerId); } catch (err) {} // синтетические события не захватываются
-  if (isFraming()) { moveFrame(e.clientX, e.clientY); return; } // палец на телефоне: сразу ставим кадр
+  if (isFraming()) { moveFrame(e.clientX, e.clientY); return; }
   snip = { x0: e.clientX, y0: e.clientY };
+  updateSnip(e.clientX, e.clientY);
   snipRect.style.display = 'block';
 });
 
@@ -2929,62 +3043,67 @@ function moveFrame(px, py) {
   return { x: x - half, y: y - half };
 }
 
-snipOverlay.addEventListener('pointermove', e => {
-  if (isFraming()) { moveFrame(e.clientX, e.clientY); return; }
-  if (!snip) return;
-  const x = Math.min(snip.x0, e.clientX), y = Math.min(snip.y0, e.clientY);
-  const w = Math.abs(e.clientX - snip.x0), h = Math.abs(e.clientY - snip.y0);
+function updateSnip(px, py) {
+  const endX = Math.max(0, Math.min(snipOverlay.clientWidth, px));
+  const endY = Math.max(0, Math.min(snipOverlay.clientHeight, py));
+  const x = Math.min(snip.x0, endX), y = Math.min(snip.y0, endY);
+  const w = Math.abs(endX - snip.x0), h = Math.abs(endY - snip.y0);
   Object.assign(snipRect.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-  snip.x = x; snip.y = y; snip.w = w; snip.h = h;
+  return { x, y, w, h };
+}
+snipOverlay.addEventListener('pointermove', e => {
+  if (!e.isPrimary || pendingCrop) return;
+  if (isFraming()) moveFrame(e.clientX, e.clientY);
+  else if (snip) updateSnip(e.clientX, e.clientY);
 });
 
-snipOverlay.addEventListener('pointerup', async e => {
-  if (isFraming()) { // квадрат = ровно то, что видно внутри рамки на экране
-    if (captureBusy) return;
-    setCaptureBusy(true);
+snipOverlay.addEventListener('pointerup', e => {
+  if (!e.isPrimary || e.button !== 0 || pendingCrop || captureBusy) return;
+  if (isFraming()) {
     const side = frameSide();
-    const { x, y } = moveFrame(e.clientX, e.clientY);
-    try {
-      const k = +qualitySeg.dataset.value || 2;
-      const src = await renderAtQuality(k); // кадр тоже уважает выбранное 1×–4×
-      const out = document.createElement('canvas');
-      out.width = Math.round(side * k); out.height = Math.round(side * k);
-      const ctx = out.getContext('2d');
-      blitProcessed(ctx, src, Math.round(x * k), Math.round(y * k), out.width, out.height);
-      drawOverlays(ctx, out.width, out.height, k, { x: x, y: y });
-      download(out, stampName('кадр_' + side + 'x' + side + '_'));
-      setStatus('Кадр сохранён: ' + out.width + '×' + out.height + ' px', 'ok');
-    } catch (err) {
-      setStatus('Ошибка: ' + err.message, 'err');
-    } finally {
-      setCaptureBusy(false);
-    }
-    return;
-  }
-  if (!snip || snip.w === undefined) { stopModes(); return; } // клик без выделения
-  const { x, y, w, h } = snip;
-  stopModes();
-  if (w < 10 || h < 10) return; // слишком мелкое выделение — считаем отменой
-  if (captureBusy) return;
-  setCaptureBusy(true);
+    pendingCrop = { ...moveFrame(e.clientX, e.clientY), w: side, h: side };
+  } else if (snip) {
+    const crop = updateSnip(e.clientX, e.clientY);
+    snip = null;
+    if (crop.w < 10 || crop.h < 10) { snipRect.style.display = 'none'; return; }
+    pendingCrop = crop;
+  } else return;
+  document.body.classList.add('crop-ready');
+  snipHint.textContent = 'Кадр ' + Math.round(pendingCrop.w) + ' × ' + Math.round(pendingCrop.h) + ' px';
+  snipSave.hidden = false;
+  snipSave.focus({ preventScroll: true });
+});
+snipOverlay.addEventListener('pointercancel', () => { if (!pendingCrop) stopModes(); });
+window.addEventListener('resize', () => { if (isSnipping() || isFraming()) stopModes(); });
 
+snipSave.onclick = async () => {
+  if (!pendingCrop || captureBusy) return;
+  const { x, y, w, h } = pendingCrop;
+  const name = isFraming() ? 'кадр_' + w + 'x' + h + '_' : 'схема_область_';
+  stopModes();
+  setPanelOpen(true);
+  activateTab('export');
+  setCaptureBusy(true);
   const k = +qualitySeg.dataset.value || 2;
   try {
     setStatus('Готовим изображение…');
     const src = await renderAtQuality(k);
+    const area = map.getContainer();
+    const rx = src.width / area.clientWidth, ry = src.height / area.clientHeight;
     const out = document.createElement('canvas');
     out.width = Math.round(w * k); out.height = Math.round(h * k);
     const ctx = out.getContext('2d');
-    blitProcessed(ctx, src, Math.round(x * k), Math.round(y * k), out.width, out.height);
-    drawOverlays(ctx, out.width, out.height, k, { x: x, y: y }); // заголовок — в углу фрагмента
-    download(out, stampName('схема_область_'));
+    blitProcessed(ctx, src, x * rx, y * ry, w * rx, h * ry, out.width, out.height);
+    drawOverlays(ctx, out.width, out.height, k, { x, y });
+    download(out, stampName(name));
     setStatus('Сохранено: ' + out.width + '×' + out.height + ' px', 'ok');
   } catch (err) {
     setStatus('Ошибка: ' + err.message, 'err');
   } finally {
     setCaptureBusy(false);
+    statusEl.scrollIntoView({ block: 'nearest' });
   }
-});
+};
 
 map.on('load', () => {
   ensureCadLayer();
@@ -3039,11 +3158,39 @@ try {
   if (savedTab && tabButtons.some(b => b.dataset.tab === savedTab)) activateTab(savedTab);
 } catch (e) {}
 
-// --- скрытие панели ---
-document.getElementById('hideBtn').onclick = () => document.body.classList.add('panel-hidden');
-document.getElementById('togglePanel').onclick = () => document.body.classList.remove('panel-hidden');
-// на телефоне панель по умолчанию скрыта — карта на весь экран, кнопка «☰ Панель» внизу справа
-if (window.matchMedia('(max-width: 640px)').matches) document.body.classList.add('panel-hidden');
+// --- панель и быстрые действия над картой ---
+const togglePanel = document.getElementById('togglePanel');
+function setPanelOpen(open) {
+  document.body.classList.toggle('panel-hidden', !open);
+  togglePanel.setAttribute('aria-expanded', String(open));
+}
+document.getElementById('hideBtn').onclick = () => { setPanelOpen(false); togglePanel.focus(); };
+togglePanel.onclick = () => {
+  setPanelOpen(true);
+  tabButtons.find(b => b.getAttribute('aria-selected') === 'true')?.focus();
+};
+setPanelOpen(!window.matchMedia('(max-width: 760px)').matches);
+
+document.getElementById('quickMeasure').onclick = () => {
+  setPanelOpen(true);
+  activateTab('map');
+  startMeasure();
+};
+document.getElementById('quickLabel').onclick = startLabelPlacement;
+document.getElementById('quickCrop').onclick = () => {
+  if (captureBusy) return;
+  setPanelOpen(true);
+  activateTab('export');
+  startSnip();
+};
+document.getElementById('modeAction').onclick = () => {
+  if (cadPendingCalib) {
+    stopCalibPick();
+    calibDialog.hidden = false;
+  } else {
+    stopModes();
+  }
+};
 </script>
 </body>
 </html>
