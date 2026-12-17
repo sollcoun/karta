@@ -177,7 +177,6 @@
   .btn-row button { flex: 1; }
   .hint { font-size: 11.5px; line-height: 1.45; color: var(--text-tertiary); margin-top: 6px; }
   .hint.err { color: var(--err); }
-  #measureResult { white-space: pre-line; }
   button.link-btn { width: auto; background: transparent; color: var(--accent); font-weight: 500; text-align: left; padding: 7px 2px; }
   button.link-btn:hover { background: transparent; text-decoration: underline; }
   body.dark button.link-btn { color: #6cb2ff; }
@@ -479,7 +478,6 @@
   </div>
   <div id="results" aria-live="polite"></div>
   <div class="quick-tools" role="group" aria-label="Быстрые инструменты">
-    <button id="quickMeasure" type="button">Измерить</button>
     <button id="quickLabel" type="button">Подпись</button>
     <button id="quickCrop" type="button">Кадр PNG</button>
   </div>
@@ -503,19 +501,6 @@
 
   <div class="panel-body" id="panelBody">
     <section class="tab-panel" id="paneMap" role="tabpanel" aria-labelledby="tabMap">
-      <div class="sec">Измерения</div>
-      <div class="row">
-        <div class="segmented" id="measureModeSeg" data-value="line">
-          <button type="button" data-v="line" class="on">Линия</button>
-          <button type="button" data-v="poly">Полигон</button>
-        </div>
-        <div class="btn-row" style="margin-top:8px">
-          <button id="measureBtn" type="button">📏 Измерить</button>
-          <button id="measureResetBtn" type="button">Сброс</button>
-        </div>
-        <div id="measureResult" class="hint" aria-live="polite">Измерение по карте (WGS84). Режим «Линия»: кликайте точки на карте. Двойной клик или Esc — завершить.</div>
-      </div>
-
       <div class="sec">Отображение</div>
       <div class="row">
         <label class="slider-label"><span>Тема</span></label>
@@ -693,7 +678,7 @@
 <div class="modal" id="pasteDialog" hidden>
   <div class="modal-card">
     <h2>Вставить чертёж</h2>
-    <p>Скопируйте данные в AutoCAD (команда <b>KARTA</b>) и вставьте сюда: <b>Ctrl+V</b>. Также подойдёт CSV, DXF или просто пары координат <code>X,Y</code>.</p>
+    <p>Скопируйте данные в AutoCAD (команда <b>KARTA</b>) и вставьте сюда: <b>Ctrl+V</b>. Также подойдёт CSV, DXF или просто пары координат <code>X,Y</code>. Плоские координаты СК-42 (Гаусса-Крюгера, метры) распознаются автоматически: полилиния встаёт в своё место на карте в масштабе 1 м = 1 м, без ручной привязки.</p>
     <textarea id="pasteArea" placeholder="PL;Слой;0;X1;Y1;X2;Y2;...&#10;PL;Дороги;1;..."></textarea>
     <div class="chk"><input type="checkbox" id="pasteGeo"><label for="pasteGeo">Координаты уже широта/долгота (WGS84) — привязка не нужна</label></div>
     <div class="chk"><input type="checkbox" id="pasteAppend"><label for="pasteAppend">Добавить к уже импортированному</label></div>
@@ -1086,6 +1071,7 @@ let cadPendingCalib = null; // {x,y} — ждём клик по карте
 let saveTimer = null;
 let cadOffsetFromFile = null; // [cx,cy] из заголовка #KARTA 2 OFFSET
 let cadAnchor = null;         // {lng,lat} — центр карты при импорте без привязки
+let cadAutoNote = '';         // «СК-42 зона N · автопривязка» — показывается в статусе
 const cadTransform = { dx: 0, dy: 0, rot: 0, scale: 1 }; // сдвиг и поворот чертежа
 let cadMoving = false;
 let cadTool = null;            // {kind:'move'|'scale'|'align', step, pts:[{cad,geo}]}
@@ -1338,6 +1324,87 @@ function parseCadText(text) {
     if (p.length) return p;
   }
   return parsePlainCoords(text);
+}
+
+// --- автопривязка: обратная проекция Гаусса-Крюгера (СК-42) в WGS84 ---
+// ряды Крюгера, эллипсоид WGS84; northing — метры на север от экватора,
+// easting — восток внутри зоны (уже с ложным сдвигом 500 000)
+function tmInverse(northing, easting, lon0deg) {
+  const a = 6378137.0, f = 1 / 298.257223563;
+  const e2 = 2 * f - f * f, ep2 = e2 / (1 - e2);
+  const x = easting - 500000, M = northing;
+  const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
+  const mu = M / (a * (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * Math.pow(e2, 3) / 256));
+  const phi1 = mu +
+    (3 * e1 / 2 - 27 * Math.pow(e1, 3) / 32) * Math.sin(2 * mu) +
+    (21 * e1 * e1 / 16 - 55 * Math.pow(e1, 4) / 32) * Math.sin(4 * mu) +
+    (151 * Math.pow(e1, 3) / 96) * Math.sin(6 * mu) +
+    (1097 * Math.pow(e1, 4) / 512) * Math.sin(8 * mu);
+  const s1 = Math.sin(phi1), c1 = Math.cos(phi1);
+  const C1 = ep2 * c1 * c1, T1 = s1 * s1 / (c1 * c1);
+  const N1 = a * Math.sqrt(1 - e2 * s1 * s1);
+  const R1 = a * (1 - e2) / Math.pow(1 - e2 * s1 * s1, 1.5);
+  const D = x / N1;
+  const lat = phi1 - (N1 * Math.tan(phi1) / R1) * (D * D / 2 -
+    (5 + 3 * T1 + 10 * C1 - 4 * C1 * C1 - 9 * ep2) * Math.pow(D, 4) / 24 +
+    (61 + 90 * T1 + 298 * C1 + 45 * T1 * T1 - 252 * ep2 - 3 * C1 * C1) * Math.pow(D, 6) / 720);
+  const lon = lon0deg * Math.PI / 180 + (D - (1 + 2 * T1 + C1) * Math.pow(D, 3) / 6 +
+    (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / c1;
+  return [lon * 180 / Math.PI, lat * 180 / Math.PI];
+}
+// проверяет пару «север/восток» на координаты Гаусса-Крюгера: зона — префикс востока
+function tryGK(north, east) {
+  if (!(north > 3e6 && north < 9e6)) return null;
+  const zone = Math.floor(east / 1e6);
+  if (!(zone >= 1 && zone <= 60)) return null;
+  const y = east - zone * 1e6;
+  if (y < 100000 || y > 900000) return null;
+  const ll = tmInverse(north, y, zone * 6 - 3);
+  if (Math.abs(ll[1]) > 85 || Math.abs(ll[0]) > 180) return null;
+  return { lon: ll[0], lat: ll[1], zone: zone };
+}
+// в AutoCAD для геодезии X — север, Y — восток; пробуем оба порядка осей,
+// предпочитая вариант, попадающий в Беларусь
+function detectProjection(x, y) {
+  const cands = [];
+  const pairs = [[x, y, 'xy'], [y, x, 'yx']];
+  for (const [n, e, axis] of pairs) {
+    const c = tryGK(n, e);
+    if (c) { c.axis = axis; cands.push(c); }
+  }
+  if (!cands.length) return null;
+  const inBY = c => c.lon > 22 && c.lon < 33.5 && c.lat > 50.5 && c.lat < 57.5;
+  return cands.find(inBY) || cands[0];
+}
+function projectGK(x, y, det) {
+  const north = det.axis === 'xy' ? x : y;
+  const east = det.axis === 'xy' ? y : x;
+  return tmInverse(north, east - det.zone * 1e6, det.zone * 6 - 3);
+}
+// пробует перевести полилинии из метров СК-42 в широту/долготу;
+// точка отсчёта — OFFSET из файла KARTA или центр охвата чертежа
+function tryAutoProject(polys) {
+  let ref = cadOffsetFromFile;
+  if (!ref) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const l of polys) for (const p of l.pts) {
+      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    }
+    if (!Number.isFinite(x0)) return null;
+    ref = [(x0 + x1) / 2, (y0 + y1) / 2];
+  }
+  const det = detectProjection(ref[0], ref[1]);
+  if (!det) return null;
+  for (const l of polys) {
+    for (const p of l.pts) {
+      const ax = cadOffsetFromFile ? p[0] + ref[0] : p[0];
+      const ay = cadOffsetFromFile ? p[1] + ref[1] : p[1];
+      const q = projectGK(ax, ay, det);
+      p[0] = q[0]; p[1] = q[1];
+    }
+  }
+  return 'СК-42 зона ' + det.zone + ' · автопривязка, масштаб 1:1';
 }
 
 // --- привязка чертежа к карте (подобие: масштаб + поворот + сдвиг) ---
@@ -1726,14 +1793,8 @@ document.getElementById('cadRot').addEventListener('input', e => {
   scheduleProjectSave();
 });
 
-// --- измерения по карте (координаты WGS84) ---
-let measurePts = [];        // [lng, lat]
-let measureMode = false;
-let measureKind = 'line';   // line / poly
-let measureSourceAdded = false;
-const measureResultEl = document.getElementById('measureResult');
+// --- расстояние по WGS84 (нужно инструменту «По отрезку») ---
 const R_EARTH = 6371008.8;
-
 function geoDistance(a, b) {
   const rad = Math.PI / 180;
   const p1 = a[1] * rad, p2 = b[1] * rad;
@@ -1741,92 +1802,6 @@ function geoDistance(a, b) {
   const h = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
   return 2 * R_EARTH * Math.asin(Math.min(1, Math.sqrt(h)));
 }
-function geoArea(ring) {
-  if (ring.length < 3) return 0;
-  let sum = 0;
-  const rad = Math.PI / 180;
-  for (let i = 0; i < ring.length; i++) {
-    const prev = ring[(i - 1 + ring.length) % ring.length];
-    const next = ring[(i + 1) % ring.length];
-    sum += (next[0] - prev[0]) * rad * Math.sin(ring[i][1] * rad);
-  }
-  return Math.abs(sum) * R_EARTH * R_EARTH / 2;
-}
-function fmtDist(m) {
-  return Math.round(m).toLocaleString('ru-RU') + ' м (' + (m / 1000).toFixed(m < 10000 ? 2 : 1) + ' км)';
-}
-function fmtArea(m2) {
-  return Math.round(m2).toLocaleString('ru-RU') + ' м² (' + (m2 / 10000).toFixed(2) + ' га)';
-}
-function ensureMeasureLayer() {
-  if (measureSourceAdded || !map.isStyleLoaded()) return;
-  map.addSource('measure-src', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-  const firstSymbol = (map.getStyle().layers.find(l => l.type === 'symbol') || {}).id;
-  map.addLayer({
-    id: 'measure-line', type: 'line', source: 'measure-src',
-    filter: ['==', ['geometry-type'], 'LineString'],
-    layout: { 'line-join': 'round', 'line-cap': 'round' },
-    paint: { 'line-color': '#0a7cff', 'line-width': 2.5, 'line-dasharray': [2, 1] }
-  }, firstSymbol);
-  map.addLayer({
-    id: 'measure-pts', type: 'circle', source: 'measure-src',
-    filter: ['==', ['geometry-type'], 'Point'],
-    paint: { 'circle-radius': 5, 'circle-color': '#ffffff', 'circle-stroke-color': '#0a7cff', 'circle-stroke-width': 2 }
-  }, firstSymbol);
-  measureSourceAdded = true;
-}
-function updateMeasure() {
-  ensureMeasureLayer();
-  if (!measureSourceAdded) return;
-  const features = [];
-  if (measurePts.length > 1) features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: measurePts } });
-  for (const p of measurePts) features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
-  map.getSource('measure-src').setData({ type: 'FeatureCollection', features });
-  let sum = 0;
-  for (let i = 1; i < measurePts.length; i++) sum += geoDistance(measurePts[i - 1], measurePts[i]);
-  if (measurePts.length < 2) {
-    measureResultEl.textContent = 'Кликните ещё точку на карте…';
-  } else if (measureKind === 'line') {
-    measureResultEl.textContent = 'Расстояние: ' + fmtDist(sum);
-  } else {
-    const per = sum + (measurePts.length > 2 ? geoDistance(measurePts[measurePts.length - 1], measurePts[0]) : 0);
-    measureResultEl.textContent = 'Расстояние по отрезкам: ' + fmtDist(sum) + '\nПериметр: ' + fmtDist(per) +
-      (measurePts.length > 2 ? '\nПлощадь: ' + fmtArea(geoArea(measurePts)) : '\nДля площади нужно 3 точки');
-  }
-}
-function startMeasure() {
-  stopModes();
-  stopLabelPlacement();
-  stopCalibPick();
-  measureMode = true;
-  document.body.classList.add('measuring');
-  document.getElementById('measureBtn').classList.add('on');
-  document.getElementById('modeHint').textContent = 'Кликайте точки на карте. Двойной клик или Esc — завершить';
-  map.doubleClickZoom.disable();
-  ensureMeasureLayer();
-  updateMeasure();
-}
-function stopMeasure() {
-  if (!measureMode) return;
-  measureMode = false;
-  document.body.classList.remove('measuring');
-  document.getElementById('measureBtn').classList.remove('on');
-  map.doubleClickZoom.enable();
-}
-function clearMeasure() {
-  measurePts = [];
-  updateMeasure();
-  if (!measureMode) measureResultEl.textContent = 'Измерение по карте (WGS84). Режим «Линия»: кликайте точки на карте. Двойной клик или Esc — завершить.';
-}
-document.getElementById('measureBtn').onclick = () => measureMode ? stopMeasure() : startMeasure();
-document.getElementById('measureResetBtn').onclick = clearMeasure;
-document.getElementById('measureModeSeg').addEventListener('click', e => {
-  const b = e.target.closest('button[data-v]');
-  if (!b) return;
-  segSet(document.getElementById('measureModeSeg'), b.dataset.v);
-  measureKind = b.dataset.v;
-  updateMeasure();
-});
 
 function cadStatusUpdate() {
   if (!cadLines.length) {
@@ -1834,7 +1809,7 @@ function cadStatusUpdate() {
     return;
   }
   if (cadGeographic) {
-    setCadStatus('Линий: ' + cadLines.length + ' · координаты WGS84');
+    setCadStatus('Линий: ' + cadLines.length + ' · координаты WGS84' + (cadAutoNote ? ' · ' + cadAutoNote : ''));
     return;
   }
   if (cadCalib.length < 2) {
@@ -1895,6 +1870,12 @@ function importCadText(text, geographic, append) {
   text = String(text || '').replace(/^\uFEFF/, '');
   const polys = parseCadText(text).filter(l => l.pts && l.pts.length > 1);
   if (!polys.length) return { ok: false, msg: 'Не удалось распознать координаты. Ожидаются строки PL;слой;0;X;Y;... , DXF или пары X,Y.' };
+  // автопривязка: координаты похожи на метры Гаусса-Крюгера (СК-42) — переводим в широту/долготу
+  let autoProj = null;
+  if (!geographic) {
+    autoProj = tryAutoProject(polys);
+    if (autoProj) geographic = true;
+  }
   if (geographic) {
     for (const l of polys) for (const p of l.pts) {
       if (Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90) {
@@ -1908,6 +1889,7 @@ function importCadText(text, geographic, append) {
   if (!append) { cadLines = []; cadHidden.clear(); }
   for (const l of polys) cadLines.push({ layer: l.layer || '', closed: !!l.closed, pts: l.pts });
   cadGeographic = geographic;
+  cadAutoNote = autoProj || '';
   if (!append) {
     cadTransform.dx = 0; cadTransform.dy = 0; cadTransform.rot = 0; cadTransform.scale = 1;
     cadAnchor = null;
@@ -2283,11 +2265,6 @@ document.getElementById('labelText').addEventListener('keydown', e => {
 });
 map.on('click', e => {
   if (onCadToolClick(e)) return;
-  if (measureMode) {
-    measurePts.push([e.lngLat.lng, e.lngLat.lat]);
-    updateMeasure();
-    return;
-  }
   if (cadPendingCalib) {
     cadCalib.push({ x: cadPendingCalib.x, y: cadPendingCalib.y, lon: e.lngLat.lng, lat: e.lngLat.lat });
     stopCalibPick();
@@ -2313,15 +2290,6 @@ map.on('click', e => {
   if (text) addCustomLabel(text, e.lngLat.lng, e.lngLat.lat);
   document.getElementById('labelText').value = '';
   stopLabelPlacement();
-});
-map.on('dblclick', e => {
-  if (!measureMode) return;
-  // второй клик двойного щелчка уже добавил точку — убираем дубль
-  if (measurePts.length > 1) {
-    const a = measurePts[measurePts.length - 1], b = measurePts[measurePts.length - 2];
-    if (geoDistance(a, b) < 1) measurePts.pop();
-  }
-  stopMeasure();
 });
 
 // ===================== ПРОЕКТ =====================
@@ -2373,6 +2341,7 @@ function applyProject(o, setView) {
   if (o.cad && Array.isArray(o.cad.lines)) {
     cadLines = o.cad.lines.filter(l => l && Array.isArray(l.pts) && l.pts.length > 1);
     cadGeographic = !!o.cad.geographic;
+    cadAutoNote = '';
     cadColor = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(String(o.cad.color || '')) ? o.cad.color : '#111111';
     cadWidth = +o.cad.width || 1.5;
     cadScale = +o.cad.scale || 1;
@@ -2953,7 +2922,6 @@ function stopModes() {
   stopLabelPlacement();
   stopCalibPick();
   stopCadMove();
-  stopMeasure();
   stopCadTool();
   snip = null;
   pendingCrop = null;
@@ -2977,7 +2945,7 @@ document.getElementById('frameBtn').onclick = () => isFraming() ? stopModes() : 
 document.getElementById('snipCancel').onclick = stopModes;
 snipOverlay.addEventListener('contextmenu', e => e.preventDefault());
 
-// --- все горячие клавиши собраны здесь: S — скриншот, F — кадр, M — измерение, Esc — выход ---
+// --- все горячие клавиши собраны здесь: S — скриншот, F — кадр, Esc — выход ---
 // в полях ввода глобальные клавиши не срабатывают, чтобы не мешать набору текста
 window.addEventListener('keydown', e => {
   const tag = ((e.target && e.target.tagName) || '').toLowerCase();
@@ -2998,7 +2966,6 @@ window.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === 's') { e.preventDefault(); document.getElementById('shotBtn').click(); return; }
   if (k === 'f') { e.preventDefault(); document.getElementById('frameBtn').click(); return; }
-  if (k === 'm') { e.preventDefault(); document.getElementById('measureBtn').click(); return; }
 
   // клавиши для выбранной подписи: +/- размер, [/] поворот, Delete — удалить
   if (!selectedLabel) return;
@@ -3171,11 +3138,6 @@ togglePanel.onclick = () => {
 };
 setPanelOpen(!window.matchMedia('(max-width: 760px)').matches);
 
-document.getElementById('quickMeasure').onclick = () => {
-  setPanelOpen(true);
-  activateTab('map');
-  startMeasure();
-};
 document.getElementById('quickLabel').onclick = startLabelPlacement;
 document.getElementById('quickCrop').onclick = () => {
   if (captureBusy) return;
