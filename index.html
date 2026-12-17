@@ -1327,11 +1327,14 @@ function parseCadText(text) {
   return parsePlainCoords(text);
 }
 
-// --- автопривязка: обратная проекция Гаусса-Крюгера (СК-42) в WGS84 ---
-// ряды Крюгера, эллипсоид WGS84; northing — метры на север от экватора,
+// --- автопривязка: обратная проекция Гаусса-Крюгера (СК-42 и СК-63) в WGS84 ---
+const ELL_WGS84 = { a: 6378137.0, f: 1 / 298.257223563 };
+const ELL_KRASOVSKY = { a: 6378245.0, f: 1 / 298.3 };
+// ряды Крюгера; northing — метры на север от экватора,
 // easting — восток внутри зоны (уже с ложным сдвигом 500 000)
-function tmInverse(northing, easting, lon0deg) {
-  const a = 6378137.0, f = 1 / 298.257223563;
+function tmInverse(northing, easting, lon0deg, ell) {
+  const E = ell || ELL_WGS84;
+  const a = E.a, f = E.f;
   const e2 = 2 * f - f * f, ep2 = e2 / (1 - e2);
   const x = easting - 500000, M = northing;
   const e1 = (1 - Math.sqrt(1 - e2)) / (1 + Math.sqrt(1 - e2));
@@ -1353,36 +1356,81 @@ function tmInverse(northing, easting, lon0deg) {
     (5 - 2 * C1 + 28 * T1 - 3 * C1 * C1 + 8 * ep2 + 24 * T1 * T1) * Math.pow(D, 5) / 120) / c1;
   return [lon * 180 / Math.PI, lat * 180 / Math.PI];
 }
-// проверяет пару «север/восток» на координаты Гаусса-Крюгера: зона — префикс востока
-function tryGK(north, east) {
+// Пулково-1942 → WGS84: 3-параметрический сдвиг (точность порядка 5 м)
+function pulkovoToWgs(lonDeg, latDeg) {
+  const rad = Math.PI / 180;
+  const a = 6378245, e2 = 2 * (1 / 298.3) - (1 / 298.3) ** 2;
+  const lonR = lonDeg * rad, latR = latDeg * rad;
+  const N = a / Math.sqrt(1 - e2 * Math.sin(latR) ** 2);
+  const X = N * Math.cos(latR) * Math.cos(lonR);
+  const Y = N * Math.cos(latR) * Math.sin(lonR);
+  const Z = N * (1 - e2) * Math.sin(latR);
+  const Xw = X + 23.92, Yw = Y - 141.27, Zw = Z - 80.9;
+  const aw = 6378137, e2w = 2 * (1 / 298.257223563) - (1 / 298.257223563) ** 2;
+  const p = Math.hypot(Xw, Yw);
+  let latW = Math.atan2(Zw, p * (1 - e2w));
+  for (let i = 0; i < 7; i++) {
+    const Nw = aw / Math.sqrt(1 - e2w * Math.sin(latW) ** 2);
+    const latNew = Math.atan2(Zw + e2w * Nw * Math.sin(latW), p);
+    if (Math.abs(latNew - latW) < 1e-14) { latW = latNew; break; }
+    latW = latNew;
+  }
+  return [Math.atan2(Yw, Xw) / rad, latW / rad];
+}
+// проверяет пару «север/восток» на координаты СК-42: зона — префикс востока (ГК, 6°)
+function tryGK42(north, east) {
   if (!(north > 3e6 && north < 9e6)) return null;
   const zone = Math.floor(east / 1e6);
   if (!(zone >= 1 && zone <= 60)) return null;
   const y = east - zone * 1e6;
   if (y < 100000 || y > 900000) return null;
-  const ll = tmInverse(north, y, zone * 6 - 3);
+  const ll = tmInverse(north, y, zone * 6 - 3, ELL_WGS84);
   if (Math.abs(ll[1]) > 85 || Math.abs(ll[0]) > 180) return null;
-  return { lon: ll[0], lat: ll[1], zone: zone };
+  return {
+    lon: ll[0], lat: ll[1], label: 'СК-42 зона ' + zone,
+    decode: (n, e) => tmInverse(n, e - zone * 1e6, zone * 6 - 3, ELL_WGS84)
+  };
 }
-// в AutoCAD для геодезии X — север, Y — восток; пробуем оба порядка осей,
-// предпочитая вариант, попадающий в Беларусь
+// проверяет пару на полные координаты СК-63 (EPSG CS63): 3° зоны,
+// осевой меридиан 21.95° + 3·N, ложный восток 250 000 + N·1 000 000 (N=0..3 для Беларуси)
+function tryGK63(north, east) {
+  if (!(north > 3e6 && north < 9e6)) return null;
+  const zone = Math.floor(east / 1e6);
+  if (!(zone >= 0 && zone <= 10)) return null;
+  const rest = east - zone * 1e6 - 250000;   // смещение от осевого меридиана
+  if (Math.abs(rest) > 160000) return null;
+  const ll42 = tmInverse(north, rest + 500000, 21.95 + 3 * zone, ELL_KRASOVSKY);
+  const ll = pulkovoToWgs(ll42[0], ll42[1]);
+  if (Math.abs(ll[1]) > 85 || Math.abs(ll[0]) > 180) return null;
+  return {
+    lon: ll[0], lat: ll[1], label: 'СК-63 зона C' + zone,
+    decode: (n, e) => {
+      const r = e - zone * 1e6 - 250000 + 500000;
+      const q = tmInverse(n, r, 21.95 + 3 * zone, ELL_KRASOVSKY);
+      return pulkovoToWgs(q[0], q[1]);
+    }
+  };
+}
+// в AutoCAD для геодезии X — север, Y — восток; пробуем оба порядка осей
+// и обе системы (СК-42, СК-63), предпочитая вариант, попадающий в Беларусь
 function detectProjection(x, y) {
   const cands = [];
-  const pairs = [[x, y, 'xy'], [y, x, 'yx']];
-  for (const [n, e, axis] of pairs) {
-    const c = tryGK(n, e);
-    if (c) { c.axis = axis; cands.push(c); }
+  for (const [north, east, axis] of [[x, y, 'xy'], [y, x, 'yx']]) {
+    for (const fn of [tryGK42, tryGK63]) {
+      const c = fn(north, east);
+      if (c) { c.axis = axis; cands.push(c); }
+    }
   }
   if (!cands.length) return null;
   const inBY = c => c.lon > 22 && c.lon < 33.5 && c.lat > 50.5 && c.lat < 57.5;
   return cands.find(inBY) || cands[0];
 }
-function projectGK(x, y, det) {
+function projectDet(x, y, det) {
   const north = det.axis === 'xy' ? x : y;
   const east = det.axis === 'xy' ? y : x;
-  return tmInverse(north, east - det.zone * 1e6, det.zone * 6 - 3);
+  return det.decode(north, east);
 }
-// пробует перевести полилинии из метров СК-42 в широту/долготу;
+// пробует перевести полилинии из метров СК-42/СК-63 в широту/долготу;
 // точки уже абсолютные, точка отсчёта — центр охвата чертежа
 function tryAutoProject(polys) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -1395,11 +1443,11 @@ function tryAutoProject(polys) {
   if (!det) return null;
   for (const l of polys) {
     for (const p of l.pts) {
-      const q = projectGK(p[0], p[1], det);
+      const q = projectDet(p[0], p[1], det);
       p[0] = q[0]; p[1] = q[1];
     }
   }
-  return 'СК-42 зона ' + det.zone + ' · автопривязка, масштаб 1:1';
+  return det.label + ' · автопривязка, масштаб 1:1';
 }
 
 // --- привязка чертежа к карте (подобие: масштаб + поворот + сдвиг) ---
