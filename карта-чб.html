@@ -345,8 +345,8 @@
     border: 1px solid var(--border); box-shadow: 0 6px 20px rgba(0,0,0,.14);
     pointer-events: none; white-space: nowrap; display: none;
   }
-  body.labeling #modeHint, body.calib-picking #modeHint, body.moving-cad #modeHint, body.measuring #modeHint, body.cad-tooling #modeHint { display: block; }
-  body.labeling #map, body.calib-picking #map, body.measuring #map, body.cad-tooling #map { cursor: crosshair; }
+  body.labeling #modeHint, body.calib-picking #modeHint, body.moving-cad #modeHint, body.measuring #modeHint, body.cad-tooling #modeHint, body.cad-placing #modeHint { display: block; }
+  body.labeling #map, body.calib-picking #map, body.measuring #map, body.cad-tooling #map, body.cad-placing #map { cursor: crosshair; }
   body.moving-cad #map { cursor: move; }
 
   .map-label {
@@ -425,13 +425,13 @@
   #exportResult { margin-top: 12px; }
   #status:empty { display: none; }
   .inline input[type=color] { background: var(--bg-field); }
-  body:is(.snipping, .framing, .labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling) #workspace { display: none; }
+  body:is(.snipping, .framing, .labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling, .cad-placing) #workspace { display: none; }
   #modeHud, #captureHud {
     position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
     z-index: 31; width: max-content; max-width: calc(100% - 24px);
     box-sizing: border-box; align-items: center; gap: 6px; display: none;
   }
-  body:is(.labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling) #modeHud,
+  body:is(.labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling, .cad-placing) #modeHud,
   body:is(.snipping, .framing) #captureHud { display: flex; }
   #modeHint, #snipHint {
     position: static; transform: none; font-size: 13px; padding: 5px 7px;
@@ -459,7 +459,7 @@
       border-radius: 16px 16px 0 0; padding-bottom: env(safe-area-inset-bottom); }
     #togglePanel { top: auto; right: 12px; bottom: calc(32px + env(safe-area-inset-bottom)); }
     .maplibregl-ctrl-top-left { top: 104px; }
-    body:is(.labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling) :is(#panel, #togglePanel) { display: none; }
+    body:is(.labeling, .calib-picking, .moving-cad, .measuring, .cad-tooling, .cad-placing) :is(#panel, #togglePanel) { display: none; }
   }
 </style>
 </head>
@@ -566,6 +566,7 @@
           <div class="button-grid">
             <button id="cadMoveBtn" type="button" class="mode-on">Перетащить</button>
             <button id="cadFitBtn" type="button">Показать целиком</button>
+            <button id="cadPlaceBtn" type="button">📍 Указать место</button>
           </div>
           <label for="cadRot" class="slider-label" style="margin-top:10px"><span>Поворот</span><span id="cadRotVal" class="val">0°</span></label>
           <div class="inline"><input type="range" id="cadRot" min="-180" max="180" step="1" value="0"></div>
@@ -1382,25 +1383,19 @@ function projectGK(x, y, det) {
   return tmInverse(north, east - det.zone * 1e6, det.zone * 6 - 3);
 }
 // пробует перевести полилинии из метров СК-42 в широту/долготу;
-// точка отсчёта — OFFSET из файла KARTA или центр охвата чертежа
+// точки уже абсолютные, точка отсчёта — центр охвата чертежа
 function tryAutoProject(polys) {
-  let ref = cadOffsetFromFile;
-  if (!ref) {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (const l of polys) for (const p of l.pts) {
-      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
-      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
-    }
-    if (!Number.isFinite(x0)) return null;
-    ref = [(x0 + x1) / 2, (y0 + y1) / 2];
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of polys) for (const p of l.pts) {
+    if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+    if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
   }
-  const det = detectProjection(ref[0], ref[1]);
+  if (!Number.isFinite(x0)) return null;
+  const det = detectProjection((x0 + x1) / 2, (y0 + y1) / 2);
   if (!det) return null;
   for (const l of polys) {
     for (const p of l.pts) {
-      const ax = cadOffsetFromFile ? p[0] + ref[0] : p[0];
-      const ay = cadOffsetFromFile ? p[1] + ref[1] : p[1];
-      const q = projectGK(ax, ay, det);
+      const q = projectGK(p[0], p[1], det);
       p[0] = q[0]; p[1] = q[1];
     }
   }
@@ -1409,7 +1404,7 @@ function tryAutoProject(polys) {
 
 // --- привязка чертежа к карте (подобие: масштаб + поворот + сдвиг) ---
 function similarity() {
-  if (cadCalib.length < 2) return null;
+  if (!cadCalib.length) return null;
   let lon0 = 0, lat0 = 0;
   for (const c of cadCalib) { lon0 += +c.lon; lat0 += +c.lat; }
   lon0 /= cadCalib.length; lat0 /= cadCalib.length;
@@ -1417,6 +1412,11 @@ function similarity() {
   const mLat = 110540;
   const P = cadCalib.map(c => [+c.x, +c.y]);
   const Q = cadCalib.map(c => [(+c.lon - lon0) * mLon, (+c.lat - lat0) * mLat]);
+  // одна контрольная точка — перенос без поворота и масштаба;
+  // следующих импортов из той же местной системы это касается тоже
+  if (cadCalib.length === 1) {
+    return { ar: 1, ai: 0, br: Q[0][0] - P[0][0], bi: Q[0][1] - P[0][1], lon0, lat0, mLon, mLat, scale: 1, rotation: 0 };
+  }
   let px = 0, py = 0, qx = 0, qy = 0;
   for (let i = 0; i < P.length; i++) { px += P[i][0]; py += P[i][1]; qx += Q[i][0]; qy += Q[i][1]; }
   px /= P.length; py /= P.length; qx /= Q.length; qy /= Q.length;
@@ -1730,6 +1730,40 @@ function stopCadMove() {
   document.getElementById('cadMoveBtn').classList.remove('on');
   map.dragPan.enable();
 }
+
+// --- «Указать место»: один клик по карте ставит чертёж в нужную точку и запоминает привязку ---
+let cadPlacing = false;
+function startCadPlace() {
+  if (!cadLines.length) { setCadStatus('Сначала вставьте чертёж.', true); return; }
+  if (cadGeographic || similarity()) { cadStatusUpdate(); return; } // уже стоит на координатах
+  stopModes();
+  stopLabelPlacement();
+  stopCalibPick();
+  cadPlacing = true;
+  document.body.classList.add('cad-placing');
+  const c = cadCenter();
+  const refTxt = ' (точка X=' + c[0].toFixed(1) + ', Y=' + c[1].toFixed(1) + ')';
+  document.getElementById('modeHint').textContent = 'Кликните на карте место, где должен быть центр чертежа' + refTxt + '. Esc — отмена';
+  setCadStatus('Кликните на карте, где должен быть центр чертежа' + refTxt);
+}
+function stopCadPlace() {
+  if (!cadPlacing) return;
+  cadPlacing = false;
+  document.body.classList.remove('cad-placing');
+  cadStatusUpdate();
+  if (cadLines.length) fitCad(); // показать чертёж целиком после выхода из режима
+}
+function cadPlaceAt(lon, lat) {
+  const ref = cadCenter();
+  const same = cadCalib.find(c => +c.x === ref[0] && +c.y === ref[1]);
+  if (same) { same.lon = lon; same.lat = lat; }
+  else cadCalib.push({ x: ref[0], y: ref[1], lon, lat });
+  stopCadPlace();
+  renderCad();
+  renderCalibList();
+  cadStatusUpdate();
+  scheduleProjectSave();
+}
 function shiftCad(dLon, dLat) {
   const F = cadGeographic ? null : similarity();
   if (cadGeographic || (!cadAnchor && !F)) {
@@ -1774,6 +1808,7 @@ cadCanvasBox.addEventListener('pointercancel', endCadDrag);
 cadCanvasBox.addEventListener('lostpointercapture', endCadDrag);
 
 document.getElementById('cadMoveBtn').onclick = () => cadMoving ? stopCadMove() : startCadMove();
+document.getElementById('cadPlaceBtn').onclick = () => cadPlacing ? stopCadPlace() : startCadPlace();
 document.getElementById('cadResetPosBtn').onclick = () => {
   cadTransform.dx = 0; cadTransform.dy = 0; cadTransform.rot = 0; cadTransform.scale = 1;
   if (cadAnchor) { const c = map.getCenter(); cadAnchor = { lng: c.lng, lat: c.lat }; }
@@ -1812,12 +1847,14 @@ function cadStatusUpdate() {
     setCadStatus('Линий: ' + cadLines.length + ' · координаты WGS84' + (cadAutoNote ? ' · ' + cadAutoNote : ''));
     return;
   }
-  if (cadCalib.length < 2) {
-    if (cadAnchor) {
-      setCadStatus('Линий: ' + cadLines.length + ' · в центре карты. Тяните мышью, крутите ползунок «Поворот».');
-    } else {
-      setCadStatus('Линий: ' + cadLines.length + '. Нужна привязка по 2 точкам — нажмите «🎯 Привязка».');
-    }
+  if (cadCalib.length === 1) {
+    const c = cadCalib[0];
+    setCadStatus('Линий: ' + cadLines.length + ' · встало по точке ' + (+c.x).toFixed(1) + ',' + (+c.y).toFixed(1) +
+      '. Для поворота и масштаба добавьте вторую точку — «Привязать по X/Y».');
+    return;
+  }
+  if (cadCalib.length === 0) {
+    setCadStatus('Линий: ' + cadLines.length + '. Укажите место: «📍 Указать место» — 1 клик по карте, или «🎯 Привязка» по 2 точкам.');
     return;
   }
   const F = similarity();
@@ -1870,6 +1907,11 @@ function importCadText(text, geographic, append) {
   text = String(text || '').replace(/^\uFEFF/, '');
   const polys = parseCadText(text).filter(l => l.pts && l.pts.length > 1);
   if (!polys.length) return { ok: false, msg: 'Не удалось распознать координаты. Ожидаются строки PL;слой;0;X;Y;... , DXF или пары X,Y.' };
+  // KARTA с OFFSET: точки относительные — переводим в абсолютные координаты чертежа,
+  // чтобы привязка, инструменты и «Указать место» работали с теми же X/Y, что в AutoCAD
+  if (cadOffsetFromFile) {
+    for (const l of polys) for (const p of l.pts) { p[0] += cadOffsetFromFile[0]; p[1] += cadOffsetFromFile[1]; }
+  }
   // автопривязка: координаты похожи на метры Гаусса-Крюгера (СК-42) — переводим в широту/долготу
   let autoProj = null;
   if (!geographic) {
@@ -1894,24 +1936,21 @@ function importCadText(text, geographic, append) {
     cadTransform.dx = 0; cadTransform.dy = 0; cadTransform.rot = 0; cadTransform.scale = 1;
     cadAnchor = null;
   }
-  const needAnchor = !geographic && cadCalib.length < 2;
+  const needAnchor = !geographic && cadCalib.length < 1;
   if (needAnchor && !append) {
-    // чертёж без привязки ставим в центр текущего вида: 1 единица = 1 метр
+    // чертёж без привязки: 1 единица = 1 метр. Центр охвата НЕ переносим к нулю —
+    // координаты остаются как в AutoCAD, чтобы «Указать место» и привязка по X/Y
+    // работали с теми же значениями
     const c = map.getCenter();
     cadAnchor = { lng: c.lng, lat: c.lat };
-    if (!cadOffsetFromFile) {
-      // старый формат: координаты абсолютные — сначала переносим их к нулю
-      const cc = cadCenter();
-      cadTransform.dx = -cc[0]; cadTransform.dy = -cc[1];
-    }
   }
   syncCadUI();
   renderCadLayerList();
   renderCad();
   cadStatusUpdate();
   scheduleProjectSave();
-  if (needAnchor && !cadOffsetFromFile) setTimeout(openCalib, 120); // старый формат — как раньше
-  else if (!append && (geographic || cadCalib.length >= 2 || cadOffsetFromFile)) setTimeout(fitCad, 150);
+  if (needAnchor && !append) setTimeout(startCadPlace, 150);
+  else if (!append && (geographic || cadCalib.length >= 1)) setTimeout(fitCad, 150);
   return { ok: true, lines: polys.length };
 }
 
@@ -2265,6 +2304,10 @@ document.getElementById('labelText').addEventListener('keydown', e => {
 });
 map.on('click', e => {
   if (onCadToolClick(e)) return;
+  if (cadPlacing) {
+    cadPlaceAt(e.lngLat.lng, e.lngLat.lat);
+    return;
+  }
   if (cadPendingCalib) {
     cadCalib.push({ x: cadPendingCalib.x, y: cadPendingCalib.y, lon: e.lngLat.lng, lat: e.lngLat.lat });
     stopCalibPick();
@@ -2922,6 +2965,7 @@ function stopModes() {
   stopLabelPlacement();
   stopCalibPick();
   stopCadMove();
+  stopCadPlace();
   stopCadTool();
   snip = null;
   pendingCrop = null;
